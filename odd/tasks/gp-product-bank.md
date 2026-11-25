@@ -1,0 +1,56 @@
+# Feature: Banco por producto (modo conmutable)
+
+Branch: `develop-notested`. Delivery: work-unit commits on this branch. Tests: `/workspace/development/mentum_localhost/env/bin/pytest <file>`.
+
+## Specs
+
+S1. Config en MasterSetup para elegir modo de banco.
+> "incluye una configuracion en master setup para decidir si es por banco de producto o banco de recepciones"
+
+S2. El flag es genérico; GP hoy, BC futuro si usa homologación.
+> "el banco de producto es solo para gp por ahora"
+> "si un cliente se sincroniza con bc y si usa la homologacion q pudiera simplemente conectar al banco por producto"
+
+S3. Auto-aprobación por producto (cantidad + precio), multi-recibo, todo-o-nada.
+> "si el precio de de la factura difiere al de la recepcion no se debe aprobar automaticamente"
+> "si la cantidad de la factura es mayor a la de la recepcion no se aprueba automaticamente"
+> "una orden puede tener mas de una recepcion, la factura puede tomar de ambas si en la recepcion 1 item 4 tiene 25 libre y la recepcion 2 tiene 40 libres y la factura requiere 65 producto puede tomarlos, lo q no puede es reservar productos si no completa la orden es decir en mimo ejemplo pero la factura requiere 100, pss en ese caso no puede bloquar las 65 disponibles"
+> Sobrante libre para otra factura: factura A50/B50 sobre recibo A100/B100/C100 deja A50/B50/C100 disponibles.
+
+S4. Sin homologación en modo producto: bloqueo + alerta (sin fallback a monto).
+> "si esta activo la homologacion se bloquearia con alerta"
+
+S5. Selección manual por producto y cantidad.
+> "por monto el usuario puede decidir manualmente cual recepcion asignar a la factura, en este caso debe poder elegir q producto asignar a la factura"
+
+S6. BC y collection conservan el banco por monto.
+
+S7. Consumo por línea de recepción y payload con cantidad de la factura y referencias de recibo (split si toma de varios).
+
+## Tasks
+
+- T1 — Config `documenteme_bank_mode` + `bank_mode()` real/memoria + helper puro. Route: inline. Status: done (tests: 10 passed).
+- T2 — Doctype `qp_SP_ReceiptLineConsumption` + adapter de disponibilidad/reserva/consumo. Route: inline. Status: pending.
+- T3 — Núcleo puro `uses_cases/documenteme/product_bank.py` + tests. Route: inline. Status: pending.
+- T4 — Puerto `allocation_port` + cableado en `approve_documents_core`. Route: inline. Status: pending.
+- T5 — Líneas de payload por producto (split multi-recibo). Route: inline. Status: pending.
+- T6 — Promoción E→V / auto-aprobación / auto-asignación. Route: inline. Status: pending.
+- T7 — Selección manual (backend `get_bank`/`apply`). Route: inline. Status: pending.
+- T8 — Front (row.html + index.js + enrich). Route: inline. Status: pending.
+- T9 — Superaprobación por líneas asignadas. Route: inline. Status: pending.
+- T10 — Simulación/memoria + seeds. Route: inline. Status: pending.
+- T11 — Suite, docs y rollout. Route: inline. Status: pending.
+
+## Log
+
+L1 (original): "tenemos una modificacion q analizar, el cliente de gp solicita que podamos seleccionar los productos de la recepcionq se asignan a las facturas es decir si la factura tiene 2 productos y la recepcion tiene 10, q solo se asignen los dos q tiene la factura y sean esos los q se envien, gp si maneja la homologacion de productos por lo q lo hace viable, pero se q seria un cambio importante porq ya no se usaria el banco de recepciones sino q se tendria q hacer macth por producto, si bien es una mejora ya q la informacion enviada es mas fiel al flujo, tenemos q evaluar el impacto"
+
+L2 (scope): "primero definamos el alcance porque hay cosas q validar. 1.- actualmente se aprueba automaticamente por monto total de la factura y recepcion ... si el precio de de la factura difiere al de la recepcion no se debe aprobar automaticamente ... si la cantidad de la factura es mayor a la de la recepcion no se aprueba automaticamente ... no puede reservar productos si no completa la orden".
+
+L3 (decisiones): banco de producto solo GP por ahora; flag en MasterSetup; selección manual por producto.
+
+L4 (BC futuro): "si un cliente se sincroniza con bc y si usa la homologacion q pudiera simplemente conectar al banco por producto". Gate por homologación, no por backend.
+
+L5 (block): "si esta activo la homologacion se bloquearia con alerta".
+
+L6 (arranque): "antes de arrancar actualiza develop-notested con los cambios de develop-documenteme y realiza la tarea en la rama develop-notested".

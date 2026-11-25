@@ -19,6 +19,11 @@ implementacion Real (con el frappe de su propio modulo, patron frappe_module),
 y en modo simulador el composition root inyecta la de memoria.
 """
 
+from qp_supplier_front.uses_cases.documenteme.bank_mode import (
+    DEFAULT_BANK_MODE,
+    normalize_bank_mode,
+)
+
 MASTER_SETUP_DOCTYPE = "qp_SP_MasterSetup"
 
 # Guard de salida a produccion: bloquea la DESCARGA de facturas nuevas
@@ -96,6 +101,20 @@ class RealMasterSetupSource(object):
         frappe = self._frappe_module()
         return frappe.db.get_single_value(
             MASTER_SETUP_DOCTYPE, "documenteme_backend")
+
+    def bank_mode(self):
+        """Modo de banco (Por Recepcion / Por Producto) del MasterSetup.
+
+        Fail-safe: columna ausente (migrate pendiente) o lectura fallida
+        devuelve el modo por recepcion (comportamiento actual).
+        """
+        frappe = self._frappe_module()
+        try:
+            value = frappe.db.get_single_value(
+                MASTER_SETUP_DOCTYPE, "documenteme_bank_mode")
+        except Exception:
+            return DEFAULT_BANK_MODE
+        return normalize_bank_mode(value)
 
     def new_invoice_fetch_blocked(self):
         """True si la descarga de facturas documenteme esta bloqueada."""

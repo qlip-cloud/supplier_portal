@@ -41,6 +41,12 @@ class MemoryMasterSetupSource(object):
     def documenteme_backend(self):
         return self._value("documenteme_backend")
 
+    def bank_mode(self):
+        from qp_supplier_front.uses_cases.documenteme.bank_mode import (
+            normalize_bank_mode,
+        )
+        return normalize_bank_mode(self._value("documenteme_bank_mode"))
+
     def new_invoice_fetch_blocked(self):
         from qp_supplier_front.infrastructure.adapters.master_setup_source import (
             flag_enabled,
