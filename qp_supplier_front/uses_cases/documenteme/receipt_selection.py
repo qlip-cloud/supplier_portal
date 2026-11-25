@@ -138,3 +138,120 @@ def validate_apply(doc, selected_names, bank, epsilon=DEFAULT_EPSILON):
         epsilon,
     )
     return True, "", classification
+
+
+def _to_float(value):
+    if value is None:
+        return 0.0
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def product_selection_amount(selections, lines_by_row):
+    """Monto de una seleccion por linea (cantidad x precio de la linea)."""
+    total = 0.0
+    for selection in (selections or []):
+        line = (lines_by_row or {}).get(selection.get("receipt_item")) or {}
+        total += _to_float(selection.get("qty")) * _to_float(line.get("rate"))
+    return total
+
+
+def classify_product_selection(invoice_lines, selections, lines_by_row,
+                               epsilon=DEFAULT_EPSILON):
+    """Clasifica una seleccion por producto contra las lineas de la factura.
+
+    invoice_lines: lineas homologadas {item_code, qty, rate}.
+    selections: [{receipt_item, qty}].
+    lines_by_row: {receipt_item: {item_code, rate, available_qty}}.
+
+    Una linea de factura esta cubierta si la suma de las selecciones del mismo
+    producto Y mismo precio (epsilon) alcanza su cantidad. Retorna
+    {covered, classification, missing, selected_amount, invoice_amount}.
+    """
+    selected = []
+    for selection in (selections or []):
+        line = (lines_by_row or {}).get(selection.get("receipt_item"))
+        if not line:
+            continue
+        selected.append({
+            "item_code": line.get("item_code"),
+            "rate": _to_float(line.get("rate")),
+            "qty": _to_float(selection.get("qty")),
+        })
+
+    missing = []
+    for invoice_line in (invoice_lines or []):
+        code = invoice_line.get("item_code")
+        rate = _to_float(invoice_line.get("rate"))
+        covered_qty = sum(
+            row["qty"] for row in selected
+            if row["item_code"] == code
+            and abs(row["rate"] - rate) <= epsilon
+        )
+        if covered_qty + epsilon < _to_float(invoice_line.get("qty")):
+            if code not in missing:
+                missing.append(code)
+
+    selected_amount = sum(
+        row["qty"] * row["rate"] for row in selected
+    )
+    invoice_amount = sum(
+        _to_float(line.get("qty")) * _to_float(line.get("rate"))
+        for line in (invoice_lines or [])
+    )
+    if selected_amount > invoice_amount + epsilon:
+        classification = "excede"
+    elif not missing and invoice_lines:
+        classification = "completo"
+    else:
+        classification = "parcial"
+    return {
+        "covered": not missing,
+        "classification": classification,
+        "missing": missing,
+        "selected_amount": selected_amount,
+        "invoice_amount": invoice_amount,
+    }
+
+
+def validate_product_apply(doc, selections, lines_by_row, invoice_lines,
+                           epsilon=DEFAULT_EPSILON):
+    """Valida la seleccion manual por producto antes de reservar.
+
+    Retorna (ok, error, info) donde info es el resultado de
+    `classify_product_selection` cuando se puede calcular.
+    """
+    status = doc.get("nvfac_esta")
+    if is_definitive(status):
+        return False, (
+            "La factura está en un estado definitivo ({}); no se puede "
+            "aplicar ni desmarcar productos".format(status or "")
+        ), None
+
+    if not selections:
+        return False, "Seleccione al menos un producto para aplicar", None
+
+    wanted = {}
+    for selection in (selections or []):
+        key = selection.get("receipt_item")
+        line = (lines_by_row or {}).get(key)
+        if line is None:
+            return False, (
+                "Producto no disponible para esta factura: {}".format(key)
+            ), None
+        qty = _to_float(selection.get("qty"))
+        if qty <= 0:
+            return False, "La cantidad debe ser mayor que cero", None
+        wanted[key] = wanted.get(key, 0.0) + qty
+
+    for key, qty in wanted.items():
+        line = (lines_by_row or {}).get(key) or {}
+        if qty > _to_float(line.get("available_qty")) + epsilon:
+            return False, (
+                "Cantidad insuficiente para el producto: {}"
+            ).format(key), None
+
+    return True, "", classify_product_selection(
+        invoice_lines, selections, lines_by_row, epsilon)

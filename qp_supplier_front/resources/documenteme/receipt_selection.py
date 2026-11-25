@@ -15,15 +15,32 @@ Seleccion manual del banco de recepciones para una factura documenteme.
 import frappe
 from frappe import parse_json
 
+from qp_supplier_front.infrastructure.adapters import (
+    receipt_consumption_adapter,
+)
+from qp_supplier_front.infrastructure.adapters.item_homologation_adapter import (
+    get_homologation_map,
+    get_invoice_detail_lines,
+    resolve_supplier,
+)
 from qp_supplier_front.resources.documenteme import runtime
-from qp_supplier_front.resources.documenteme._approve_base import _has_permission
+from qp_supplier_front.resources.documenteme._approve_base import (
+    _has_permission,
+    _product_bank_selected,
+)
 from qp_supplier_front.resources.response import handler as response
+from qp_supplier_front.uses_cases.documenteme.product_bank import (
+    consolidate_invoice_lines,
+    homologate_invoice_lines,
+)
 from qp_supplier_front.uses_cases.documenteme.receipt_bank import DEFAULT_EPSILON
 from qp_supplier_front.uses_cases.documenteme.receipt_selection import (
+    classify_product_selection,
     classify_selection,
     select_claim_release,
     sum_selected,
     validate_apply,
+    validate_product_apply,
 )
 
 DOC_FIELDS = [
@@ -33,6 +50,8 @@ DOC_FIELDS = [
     "nvfac_stot",
     "nvfac_esta",
     "nvfac_conv",
+    "nvpro_ndoc",
+    "nvtip_docu",
 ]
 
 
@@ -75,6 +94,125 @@ def _banco_response(doc, bank):
     }
 
 
+def _document_invoice_lines(doc):
+    """Lineas de la factura homologadas y consolidadas + faltantes."""
+    supplier = resolve_supplier(doc.get("nvpro_ndoc"))
+    homologation = get_homologation_map(supplier)
+    detail = get_invoice_detail_lines(doc.get("name"))
+    lines, missing = homologate_invoice_lines(detail, homologation)
+    return consolidate_invoice_lines(lines), missing
+
+
+def _product_rows(doc):
+    """Filas por producto con disponibilidad y lo reclamado por la factura."""
+    lines = receipt_consumption_adapter.available_lines(
+        doc.get("nvfac_orde"), frappe_module=frappe)
+    claimed = receipt_consumption_adapter.list_for_invoice(
+        doc.get("name"), frappe_module=frappe)
+    claimed_by = {}
+    for row in claimed:
+        key = row.get("receipt_item")
+        claimed_by[key] = claimed_by.get(key, 0.0) + float(
+            row.get("qty") or 0)
+
+    rows = []
+    for line in lines:
+        key = line.get("receipt_item")
+        mine = claimed_by.get(key, 0.0)
+        free = float(line.get("available_qty") or 0)
+        rows.append({
+            "receipt_item": key,
+            "receipt": line.get("receipt") or "",
+            "oc": line.get("oc") or "",
+            "item_code": line.get("item_code") or "",
+            "rate": line.get("rate") or 0,
+            "received_qty": line.get("qty") or 0,
+            "available_qty": free,
+            "claimed_qty": mine,
+            "max_qty": free + mine,
+            "idx": line.get("idx") or 0,
+            "uom": line.get("uom") or "",
+            "claimed_by_me": mine > 0,
+            "selectable": (free > 0 or mine > 0),
+        })
+    return rows
+
+
+def _lines_by_row(rows):
+    return {
+        row.get("receipt_item"): dict(
+            row, available_qty=row.get("max_qty") or 0)
+        for row in rows
+    }
+
+
+def _product_banco_response(doc):
+    rows = _product_rows(doc)
+    selections = [
+        {"receipt_item": row.get("receipt_item"), "qty": row.get("claimed_qty")}
+        for row in rows if row.get("claimed_qty")
+    ]
+    invoice_lines, missing = _document_invoice_lines(doc)
+    info = classify_product_selection(
+        invoice_lines, selections, _lines_by_row(rows), DEFAULT_EPSILON)
+    return {
+        "mode": "product",
+        "stot": doc.get("nvfac_stot") or 0,
+        "current_sum": info["selected_amount"],
+        "classification": info["classification"],
+        "covered": info["covered"],
+        "missing": info["missing"] + missing,
+        "products": rows,
+    }
+
+
+def _product_apply_message(classification):
+    if classification == "parcial":
+        return (
+            "La seleccion no cubre todos los productos/cantidades de la "
+            "factura. Los productos quedaron aplicados."
+        )
+    if classification == "excede":
+        return (
+            "La seleccion excede el total de la factura. Los productos "
+            "quedaron aplicados."
+        )
+    return "Productos aplicados a la factura."
+
+
+def _apply_products(doc, selections, data):
+    invoice_lines, missing = _document_invoice_lines(doc)
+    if missing:
+        response(400, (
+            "Faltan homologaciones de producto: {}"
+        ).format(", ".join(sorted(set(missing)))))
+        return
+
+    rows = _product_rows(doc)
+    ok, error, info = validate_product_apply(
+        doc, selections, _lines_by_row(rows), invoice_lines, DEFAULT_EPSILON)
+    if not ok:
+        response(400, error)
+        return
+
+    # Reconciliar: liberar reservas previas y reservar la nueva seleccion en
+    # la misma transaccion.
+    receipt_consumption_adapter.release_lines(doc, frappe_module=frappe)
+    result = receipt_consumption_adapter.reserve_lines(
+        doc, selections, frappe_module=frappe)
+    if not result.get("ok"):
+        frappe.db.rollback()
+        response(409, result.get("error") or "No se pudo aplicar la seleccion")
+        return
+
+    _commit(data)
+    response(200, _product_apply_message(info["classification"]), {
+        "mode": "product",
+        "classification": info["classification"],
+        "selections": selections,
+    })
+
+
 @frappe.whitelist()
 def get_bank(doc_name):
     components = _components()
@@ -89,6 +227,10 @@ def get_bank(doc_name):
             response(404, "Factura no encontrada")
             return
 
+        if _product_bank_selected(data):
+            response(200, "ok", _product_banco_response(doc))
+            return
+
         bank = components["receipt_bank_for_invoice_fn"](
             doc.get("nvfac_orde"), doc.get("nvfac_nume")
         )
@@ -100,7 +242,7 @@ def get_bank(doc_name):
 
 
 @frappe.whitelist()
-def apply(doc_name, receipt_names=None):
+def apply(doc_name, receipt_names=None, selections=None):
     components = _components()
     data = components.get("data")
     try:
@@ -109,10 +251,15 @@ def apply(doc_name, receipt_names=None):
             return
 
         receipt_names = parse_json(receipt_names) or []
+        selections = parse_json(selections) or []
 
         doc = _resolve_doc(doc_name, data)
         if not doc:
             response(404, "Factura no encontrada")
+            return
+
+        if _product_bank_selected(data):
+            _apply_products(doc, selections, data)
             return
 
         bank = components["receipt_bank_for_invoice_fn"](
