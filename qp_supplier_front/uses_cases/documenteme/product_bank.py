@@ -165,6 +165,7 @@ def _allocate(consolidated, available_lines, availability, epsilon):
                 "item_code": code,
                 "qty": take,
                 "rate": line["rate"],
+                "amount": take * line["rate"],
                 "idx": segment.get("idx") or 0,
                 "uom": segment.get("uom") or "",
             })
