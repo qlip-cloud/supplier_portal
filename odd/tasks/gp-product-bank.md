@@ -29,17 +29,23 @@ S7. Consumo por línea de recepción y payload con cantidad de la factura y refe
 
 ## Tasks
 
-- T1 — Config `documenteme_bank_mode` + `bank_mode()` real/memoria + helper puro. Route: inline. Status: done (tests: 10 passed).
-- T2 — Doctype `qp_SP_ReceiptLineConsumption` + adapter de disponibilidad/reserva/consumo. Route: inline. Status: done (tests: 18 passed).
-- T3 — Núcleo puro `uses_cases/documenteme/product_bank.py` + tests. Route: inline. Status: done (tests: 14 passed).
-- T4 — Puerto `allocation_port` + cableado en `approve_documents_core`. Route: inline. Status: done (product allocation wired for auto path; manual pending T7).
-- T5 — Líneas de payload por producto (split multi-recibo). Route: inline. Status: done (tests: 20 passed).
-- T6 — Promoción E→V / auto-aprobación / auto-asignación. Route: inline. Status: done (tests: 58 incl. coverage).
-- T7 — Selección manual (backend `get_bank`/`apply`). Route: inline. Status: done (tests: 11 pure + resource suite green).
-- T8 — Front (row.html + index.js + enrich). Route: inline. Status: done (tests: 41; `bench build` pendiente en el sitio).
-- T9 — Superaprobación por líneas asignadas. Route: inline. Status: done (tests: 36 incl. difference).
-- T10 — Simulación/memoria + seeds. Route: inline. Status: pending.
-- T11 — Suite, docs y rollout. Route: inline. Status: pending.
+- T1 — Config `documenteme_bank_mode` + `bank_mode()` real/memoria + helper puro. Route: inline. Status: done (tests: 10 passed). Commit: 176aa70.
+- T2 — Doctype `qp_SP_ReceiptLineConsumption` + adapter de disponibilidad/reserva/consumo. Route: inline. Status: done (tests: 18 passed). Commit: ebdbcda.
+- T3 — Núcleo puro `uses_cases/documenteme/product_bank.py` + tests. Route: inline. Status: done (tests: 14 passed). Commit: 2494fb5.
+- T4 — Puerto `allocation_port` + cableado en `approve_documents_core`. Route: inline. Status: done (product allocation wired for auto path; manual via T7). Commit: 2494fb5.
+- T5 — Líneas de payload por producto (split multi-recibo). Route: inline. Status: done. Commit: 2494fb5.
+- T6 — Promoción E→V / auto-aprobación / auto-asignación. Route: inline. Status: done. Commit: 0b1bda1.
+- T7 — Selección manual (backend `get_bank`/`apply`). Route: inline. Status: done. Commit: 31c6679.
+- T8 — Front (row.html + index.js + enrich). Route: inline. Status: done (`bench build` pendiente en el sitio). Commit: bce6987.
+- T9 — Superaprobación por líneas asignadas. Route: inline. Status: done. Commit: eab6dd9.
+- T10 — Simulación/memoria + seeds. Route: inline. Status: pending. Product mode is disabled in simulation (falls back to receipt bank) via `_product_bank_selected`.
+- T11 — Suite, docs y rollout. Route: inline. Status: pending (docs update requires user confirmation per AGENTS).
+
+## Known limitations / follow-ups
+
+- Concurrency: auto-approval allocates in memory, sends, then consumes (same pattern as the receipt bank). A pre-send reservation with release-on-failure is a hardening follow-up.
+- Simulation (T10) still uses the receipt bank; product mode is explicitly gated off when `data is not None`.
+- `bench migrate` is required for `documenteme_bank_mode` and `qp_SP_ReceiptLineConsumption`; `bench build` for the front.
 
 ## Log
 
