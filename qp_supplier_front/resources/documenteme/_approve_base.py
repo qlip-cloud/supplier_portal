@@ -922,6 +922,59 @@ def get_lines_gp_for_receipts(doc, receipt_names):
     return _gp_lines_with_invoice_price(doc, receipt_lines)
 
 
+def get_lines_for_product_allocation(doc, allocation):
+    """Lineas del payload desde la asignacion por producto.
+
+    Cada entrada de `allocation` es un tramo de recepcion
+    {receipt, oc, receipt_item, item_code, qty, rate, idx, uom}. Se devuelve el
+    formato que consume el builder (item_code/qty/rate/idx/receiving_no/
+    order_no/uom); si la factura toma de dos recepciones, salen dos lineas con
+    su propio `noRecepcion`/`noLineaRecepcion`.
+    """
+    lines = []
+    for row in (allocation or []):
+        lines.append({
+            "item_code": row.get("item_code") or "",
+            "qty": row.get("qty") or 0,
+            "rate": row.get("rate") or 0,
+            "idx": row.get("idx") or 0,
+            "uom": row.get("uom") or "",
+            "receiving_no": row.get("receipt") or "",
+            "order_no": row.get("oc") or "",
+        })
+    return lines, ""
+
+
+def consume_product_allocation(doc, allocation):
+    """Consume las lineas asignadas a la factura.
+
+    - Si ya habia reservas (aplicacion manual), se marcan como Consumido.
+    - Si no (auto-aprobacion), se reservan y consumen en el momento.
+
+    La reserva re-valida disponibilidad con lock para no consumir dos veces la
+    misma linea.
+    """
+    from qp_supplier_front.infrastructure.adapters import (
+        receipt_consumption_adapter,
+    )
+
+    existing = receipt_consumption_adapter.list_for_invoice(
+        doc.get("name"), frappe_module=frappe)
+    if existing:
+        receipt_consumption_adapter.consume_lines(doc, frappe_module=frappe)
+        return
+
+    selections = [
+        {"receipt_item": row.get("receipt_item"), "qty": row.get("qty")}
+        for row in (allocation or [])
+    ]
+    result = receipt_consumption_adapter.reserve_lines(
+        doc, selections, frappe_module=frappe)
+    if not result.get("ok"):
+        raise Exception(result.get("error") or "No se pudo consumir la asignacion")
+    receipt_consumption_adapter.consume_lines(doc, frappe_module=frappe)
+
+
 def get_nc_reference(doc):
     """Factura de compra referenciada por una NC (asignada por el usuario).
 
@@ -1804,6 +1857,27 @@ def send_purchase_invoice_request_gp(endpoint_code, payload):
 # =========================================================================
 # Orquestacion compartida
 # =========================================================================
+def _product_bank_selected(data):
+    """True si el MasterSetup pide banco por producto y estamos en modo real.
+
+    En simulacion se mantiene el banco por recepcion hasta su adaptacion
+    (T10). Cualquier error de lectura cae al modo por recepcion (fail-safe).
+    """
+    if data is not None:
+        return False
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        resolve_master_setup_source,
+    )
+    from qp_supplier_front.uses_cases.documenteme.bank_mode import (
+        is_product_bank,
+    )
+    try:
+        source = resolve_master_setup_source(data=None, frappe_module=frappe)
+        return is_product_bank(source.bank_mode())
+    except Exception:
+        return False
+
+
 def approve_documents_core(doc_names, send_request_fn=None, force=False,
                            selected_receipts=None, backend="BC"):
     components = runtime.resolve()
@@ -1887,6 +1961,62 @@ def approve_documents_core(doc_names, send_request_fn=None, force=False,
             return _base_persist(doc, doc_number, now, sync_flow=sync_flow)
 
         persist_invoice_fn = _persist_with_sync_flow
+
+    allocation_fn = None
+    allocation_by_lines = False
+    get_lines_for_allocation_fn = None
+    consume_allocation_fn = None
+    if selected_receipts is None and _product_bank_selected(data):
+        from qp_supplier_front.infrastructure.adapters import (
+            receipt_consumption_adapter,
+        )
+        from qp_supplier_front.infrastructure.adapters.item_homologation_adapter import (
+            get_homologation_map,
+            get_invoice_detail_lines,
+            resolve_supplier,
+        )
+        from qp_supplier_front.uses_cases.documenteme.approve import (
+            _allocate_products,
+        )
+        from qp_supplier_front.uses_cases.documenteme.product_bank import (
+            homologate_invoice_lines,
+        )
+        from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
+            DEFAULT_EPSILON,
+        )
+
+        def _invoice_lines(doc):
+            supplier = resolve_supplier(doc.get("nvpro_ndoc"))
+            homologation = get_homologation_map(supplier)
+            detail = get_invoice_detail_lines(doc.get("name"))
+            return homologate_invoice_lines(detail, homologation)
+
+        def _available_lines(orders):
+            return receipt_consumption_adapter.available_lines(
+                ", ".join(orders))
+
+        product_receipt_bank_fn = cb.get("receipt_bank_fn", receipt_bank)
+        allocation_fn = lambda docs: _allocate_products(
+            docs,
+            cb.get("po_exists_fn", po_exists),
+            product_receipt_bank_fn,
+            DEFAULT_EPSILON,
+            _invoice_lines,
+            _available_lines,
+            resolve_rule_fn=cb.get("resolve_rule_fn", _resolve_rule),
+            is_service_supplier_fn=is_service_supplier_fn,
+            resolve_supplier_rule_fn=resolve_supplier_rule_fn,
+            po_supplier_match_fn=cb.get(
+                "po_supplier_match_fn", po_supplier_match),
+            is_home_delivery_fn=(
+                None if backend == "GP" else is_delivery_order
+            ),
+            cash_without_po_blocks=(backend != "GP"),
+        )
+        allocation_by_lines = True
+        get_lines_for_allocation_fn = get_lines_for_product_allocation
+        consume_allocation_fn = consume_product_allocation
+
     result = approve_documents(
         doc_names,
         get_docs_fn=cb.get("get_docs_fn", get_docs),
@@ -1913,6 +2043,10 @@ def approve_documents_core(doc_names, send_request_fn=None, force=False,
         is_service_supplier_fn=is_service_supplier_fn,
         resolve_supplier_rule_fn=resolve_supplier_rule_fn,
         get_lines_for_receipts_fn=get_lines_for_receipts_fn,
+        allocation_fn=allocation_fn,
+        allocation_by_lines=allocation_by_lines,
+        get_lines_for_allocation_fn=get_lines_for_allocation_fn,
+        consume_allocation_fn=consume_allocation_fn,
         po_supplier_match_fn=cb.get("po_supplier_match_fn", po_supplier_match),
         is_home_delivery_fn=(
             None if backend == "GP" else is_delivery_order

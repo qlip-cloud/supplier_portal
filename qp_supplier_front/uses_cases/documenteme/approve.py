@@ -53,6 +53,11 @@ from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
     solve_receipt_bank,
     unconsumed_receipts,
 )
+from qp_supplier_front.uses_cases.documenteme.product_bank import (
+    REASON_PRICE_MISMATCH,
+    REASON_QTY_SHORTFALL,
+    pack_invoices as pack_product_invoices,
+)
 from qp_supplier_front.uses_cases.documenteme.receipt_selection import (
     classify_selection,
     sum_selected,
@@ -1624,6 +1629,165 @@ def _allocate_registrables(docs, po_exists_fn, receipt_bank_fn, epsilon, resolve
     return valid, errors, allocation
 
 
+def _product_failure_message(failure):
+    """Mensaje de negocio para una factura que no cubre el banco por producto."""
+    failure = failure or {}
+    reason = failure.get("reason")
+    code = failure.get("item_code") or "-"
+    if reason == REASON_PRICE_MISMATCH:
+        return (
+            "El precio del producto {} no coincide con la recepcion"
+        ).format(code)
+    if reason == REASON_QTY_SHORTFALL:
+        return (
+            "La cantidad recibida del producto {} no cubre la factura"
+        ).format(code)
+    return (
+        "No hay recepciones disponibles para el producto {} de la factura"
+    ).format(code)
+
+
+def _allocate_products(docs, po_exists_fn, receipt_bank_fn, epsilon,
+                       get_invoice_lines_fn, get_available_lines_fn,
+                       resolve_rule_fn=None, is_service_supplier_fn=None,
+                       resolve_supplier_rule_fn=None, po_supplier_match_fn=None,
+                       is_home_delivery_fn=None, cash_without_po_blocks=False):
+    """Asigna el banco por producto (variante del modo `Por Producto`).
+
+    Igual que `_allocate_registrables` para notas credito, delivery, proveedor
+    de servicio y contado, pero para las facturas de credito con OC usa el
+    banco por producto: cada linea necesita cantidad y precio disponibles
+    (todo-o-nada por factura).
+
+    `get_invoice_lines_fn(doc)` retorna (lineas_homologadas, faltantes).
+    `get_available_lines_fn(orders)` retorna las lineas de recepcion con
+    disponibilidad. Retorna (valid, errors, allocation) donde cada valor de
+    allocation es una lista de lineas asignadas.
+    """
+    valid = []
+    errors = []
+    allocation = {}
+    product_docs = []
+    lines_by_doc = {}
+
+    for doc in (docs or []):
+        blocker = get_registrable_blockers(doc)
+        if blocker:
+            errors.append({
+                "name": doc.get("name"),
+                "nvfac_nume": doc.get("nvfac_nume"),
+                "error": blocker,
+            })
+            continue
+        if is_credit_note(doc.get("nvtip_docu")):
+            valid.append(doc)
+            continue
+        if is_home_delivery_fn is not None and is_home_delivery_fn(doc):
+            valid.append(doc)
+            continue
+        if is_service_supplier_fn is not None and is_service_supplier_fn(doc):
+            warnings = _get_service_supplier_registrable_warnings(
+                doc,
+                po_exists_fn,
+                _receipt_for_po_from_bank(receipt_bank_fn),
+                resolve_supplier_rule_fn or resolve_rule_fn,
+                po_supplier_match_fn=po_supplier_match_fn,
+            )
+            if warnings:
+                errors.append({
+                    "name": doc.get("name"),
+                    "nvfac_nume": doc.get("nvfac_nume"),
+                    "error": warnings[0],
+                })
+            else:
+                valid.append(doc)
+            continue
+        if is_cash_invoice(doc.get("nvfac_conv")):
+            warnings = _get_cash_registrable_warnings(
+                doc,
+                po_exists_fn,
+                _receipt_for_po_from_bank(receipt_bank_fn),
+                resolve_rule_fn,
+                po_supplier_match_fn=po_supplier_match_fn,
+                cash_without_po_blocks=cash_without_po_blocks,
+            )
+            if warnings:
+                errors.append({
+                    "name": doc.get("name"),
+                    "nvfac_nume": doc.get("nvfac_nume"),
+                    "error": warnings[0],
+                })
+            else:
+                valid.append(doc)
+            continue
+
+        purchase_orders = parse_purchase_orders(doc.get("nvfac_orde"))
+        if not purchase_orders:
+            errors.append({
+                "name": doc.get("name"),
+                "nvfac_nume": doc.get("nvfac_nume"),
+                "error": _no_order_warning(),
+            })
+            continue
+        valid_orders = [
+            order for order in purchase_orders
+            if _order_is_valid(doc, order, po_exists_fn, po_supplier_match_fn)
+        ]
+        if not valid_orders:
+            errors.append({
+                "name": doc.get("name"),
+                "nvfac_nume": doc.get("nvfac_nume"),
+                "error": _order_not_exists_warning(doc.get("nvfac_orde")),
+            })
+            continue
+
+        lines, missing = get_invoice_lines_fn(doc)
+        if missing:
+            errors.append({
+                "name": doc.get("name"),
+                "nvfac_nume": doc.get("nvfac_nume"),
+                "error": (
+                    "Faltan homologaciones de producto: {}"
+                ).format(", ".join(sorted(set(missing)))),
+            })
+            continue
+        if not lines:
+            errors.append({
+                "name": doc.get("name"),
+                "nvfac_nume": doc.get("nvfac_nume"),
+                "error": "La factura no tiene lineas homologadas para enviar",
+            })
+            continue
+
+        lines_by_doc[doc.get("name")] = lines
+        product_docs.append((doc, valid_orders))
+
+    for component in _credit_components(product_docs):
+        group = component["docs"]
+        orders = component["orders"]
+        available = get_available_lines_fn(orders)
+        invoices = [
+            {"name": doc.get("name"), "lines": lines_by_doc.get(doc.get("name"))}
+            for doc in group
+        ]
+        allocations, failures = pack_product_invoices(
+            invoices, available, epsilon)
+
+        for doc in group:
+            name = doc.get("name")
+            if name in allocations:
+                allocation[name] = allocations[name]
+                valid.append(doc)
+                continue
+            errors.append({
+                "name": name,
+                "nvfac_nume": doc.get("nvfac_nume"),
+                "error": _product_failure_message(failures.get(name)),
+            })
+
+    return valid, errors, allocation
+
+
 def _bank_available_for_invoice(bank, invoice_number):
     """Banco disponible para UNA factura: no reclamados + reclamados por ella.
 
@@ -2010,6 +2174,10 @@ def approve_documents(
     is_service_supplier_fn=None,
     resolve_supplier_rule_fn=None,
     get_lines_for_receipts_fn=None,
+    allocation_fn=None,
+    allocation_by_lines=False,
+    get_lines_for_allocation_fn=None,
+    consume_allocation_fn=None,
     po_supplier_match_fn=None,
     is_home_delivery_fn=None,
     cash_without_po_blocks=False,
@@ -2059,7 +2227,9 @@ def approve_documents(
     configured_super = is_super_approver(super_rows, current_user)
     docs = _relax_super_state(docs, configured_super)
 
-    if selected_receipts is not None:
+    if allocation_fn is not None:
+        valid, errors, allocation = allocation_fn(docs)
+    elif selected_receipts is not None:
         valid, errors, allocation = _allocate_selected(
             docs, selected_receipts, receipt_bank_fn, epsilon,
             force=force,
@@ -2125,7 +2295,9 @@ def approve_documents(
         receipt_names = (
             [receipt.get("name") for receipt in matched] if matched else None
         )
-        if get_lines_for_receipts_fn is not None and receipt_names:
+        if allocation_by_lines and matched and get_lines_for_allocation_fn is not None:
+            lines, line_error = get_lines_for_allocation_fn(doc, matched)
+        elif get_lines_for_receipts_fn is not None and receipt_names:
             lines, line_error = get_lines_for_receipts_fn(doc, receipt_names)
         else:
             lines, line_error = get_lines_fn(doc)
@@ -2207,7 +2379,9 @@ def approve_documents(
             persist_invoice_fn(doc, doc_number, now)
             mark_registered_fn(doc, doc_number)
             matched = allocation.get(doc.get("name"))
-            if consume_receipts_fn is not None and matched:
+            if allocation_by_lines and matched and consume_allocation_fn is not None:
+                consume_allocation_fn(doc, matched)
+            elif consume_receipts_fn is not None and matched:
                 consume_receipts_fn(
                     doc, [receipt.get("name") for receipt in matched]
                 )
