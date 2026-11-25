@@ -12,7 +12,10 @@ from qp_supplier_front.resources.documenteme.auto_reject import (
 )
 from qp_supplier_front.resources.documenteme._approve_base import (
     is_service_supplier_doc as _is_service_supplier_doc,
+    make_delivery_order_predicate,
+    make_product_allocation,
     po_supplier_match,
+    resolve_supplier_rule as _resolve_supplier_rule,
 )
 from qp_supplier_front.resources.response import handler as response
 from qp_supplier_front.qp_supplier_front.doctype.qp_sp_assignmentconfig.qp_sp_assignmentconfig import (
@@ -42,6 +45,27 @@ def run_auto_assign(doc_names=None):
     assign_without_po = source.assign_without_po_enabled()
     backend = _resolve_backend(source)
 
+    is_service_supplier_fn = (
+        _is_service_supplier_doc if backend == "GP" else None)
+    resolve_supplier_rule_fn = (
+        _resolve_supplier_rule if backend == "GP" else None)
+    is_home_delivery_fn = (
+        None if backend == "GP" else make_delivery_order_predicate(None))
+
+    allocation_fn = make_product_allocation(
+        None,
+        backend,
+        {"resolve_rule_fn": _resolve_rule},
+        is_service_supplier_fn=is_service_supplier_fn,
+        resolve_supplier_rule_fn=resolve_supplier_rule_fn,
+        is_home_delivery_fn=is_home_delivery_fn,
+    )
+    coverage_fn = None
+    if allocation_fn is not None:
+        def coverage_fn(invoice):
+            _valid, _errors, allocation = allocation_fn([invoice])
+            return bool((allocation or {}).get(invoice.get("name")))
+
     return auto_assign_core(
         candidates_fn=get_candidates,
         get_oc_context_fn=get_oc_context,
@@ -58,6 +82,7 @@ def run_auto_assign(doc_names=None):
         assign_without_po=assign_without_po,
         mark_pending_oc_fn=mark_pending_oc,
         cash_always_assign=_cash_always_assign(backend),
+        coverage_fn=coverage_fn,
     )
 
 

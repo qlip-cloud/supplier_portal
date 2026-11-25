@@ -321,6 +321,7 @@ def auto_assign(
     mark_pending_oc_fn=None,
     assign_when_no_action=None,
     cash_always_assign=False,
+    coverage_fn=None,
 ):
     assigned = []
     candidates = candidates_fn() if doc_names is None else candidates_fn(doc_names)
@@ -390,7 +391,10 @@ def auto_assign(
                 continue
         elif without_po_credit:
             pass
-        elif not should_auto_assign(invoice, bank, epsilon):
+        elif (
+            coverage_fn(invoice) if coverage_fn is not None
+            else not should_auto_assign(invoice, bank, epsilon)
+        ):
             continue
 
         if without_po_credit:

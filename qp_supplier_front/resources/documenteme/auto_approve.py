@@ -31,6 +31,7 @@ from qp_supplier_front.resources.documenteme._approve_base import (
     approve_documents_core,
     is_service_supplier_doc,
     make_delivery_order_predicate,
+    make_product_allocation,
     po_exists,
     po_supplier_match,
     receipt_bank,
@@ -465,18 +466,29 @@ def promote_eligible_to_v(doc_names=None, backend=None):
         if doc.get("nvfac_esta") != "V"
         and not _is_blocked_cash(doc, backend)
     ]
-    valid, _errors, _allocation = _allocate_registrables(
-        candidates,
-        po_ok,
-        bank_fn,
-        DEFAULT_EPSILON,
-        resolve_rule_fn=resolve_rule,
+    allocation_fn = make_product_allocation(
+        data,
+        backend,
+        cb,
         is_service_supplier_fn=is_service_supplier_fn,
         resolve_supplier_rule_fn=resolve_supplier_rule_fn,
-        po_supplier_match_fn=po_supplier_match_fn,
         is_home_delivery_fn=is_home_delivery_fn,
-        cash_without_po_blocks=(backend != "GP"),
     )
+    if allocation_fn is not None:
+        valid, _errors, _allocation = allocation_fn(candidates)
+    else:
+        valid, _errors, _allocation = _allocate_registrables(
+            candidates,
+            po_ok,
+            bank_fn,
+            DEFAULT_EPSILON,
+            resolve_rule_fn=resolve_rule,
+            is_service_supplier_fn=is_service_supplier_fn,
+            resolve_supplier_rule_fn=resolve_supplier_rule_fn,
+            po_supplier_match_fn=po_supplier_match_fn,
+            is_home_delivery_fn=is_home_delivery_fn,
+            cash_without_po_blocks=(backend != "GP"),
+        )
 
     promoted = []
     for doc in valid:

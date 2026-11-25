@@ -1857,6 +1857,69 @@ def send_purchase_invoice_request_gp(endpoint_code, payload):
 # =========================================================================
 # Orquestacion compartida
 # =========================================================================
+def make_product_allocation(data, backend, cb=None,
+                            is_service_supplier_fn=None,
+                            resolve_supplier_rule_fn=None,
+                            is_home_delivery_fn=None):
+    """Devuelve la funcion de asignacion por producto, o None si no aplica.
+
+    Aplica solo en modo real (data is None) cuando el MasterSetup configura
+    `Por Producto`. La falta de homologacion la bloquea `_allocate_products`
+    por factura (bloqueo + alerta).
+    """
+    if not _product_bank_selected(data):
+        return None
+    cb = cb or {}
+
+    from qp_supplier_front.infrastructure.adapters import (
+        receipt_consumption_adapter,
+    )
+    from qp_supplier_front.infrastructure.adapters.item_homologation_adapter import (
+        get_homologation_map,
+        get_invoice_detail_lines,
+        resolve_supplier,
+    )
+    from qp_supplier_front.uses_cases.documenteme.approve import (
+        _allocate_products,
+    )
+    from qp_supplier_front.uses_cases.documenteme.product_bank import (
+        homologate_invoice_lines,
+    )
+    from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
+        DEFAULT_EPSILON,
+    )
+
+    def _invoice_lines(doc):
+        supplier = resolve_supplier(doc.get("nvpro_ndoc"))
+        homologation = get_homologation_map(supplier)
+        detail = get_invoice_detail_lines(doc.get("name"))
+        return homologate_invoice_lines(detail, homologation)
+
+    def _available_lines(orders):
+        return receipt_consumption_adapter.available_lines(", ".join(orders))
+
+    receipt_bank_fn = cb.get("receipt_bank_fn", receipt_bank)
+
+    def allocation_fn(docs):
+        return _allocate_products(
+            docs,
+            cb.get("po_exists_fn", po_exists),
+            receipt_bank_fn,
+            DEFAULT_EPSILON,
+            _invoice_lines,
+            _available_lines,
+            resolve_rule_fn=cb.get("resolve_rule_fn", _resolve_rule),
+            is_service_supplier_fn=is_service_supplier_fn,
+            resolve_supplier_rule_fn=resolve_supplier_rule_fn,
+            po_supplier_match_fn=cb.get(
+                "po_supplier_match_fn", po_supplier_match),
+            is_home_delivery_fn=is_home_delivery_fn,
+            cash_without_po_blocks=(backend != "GP"),
+        )
+
+    return allocation_fn
+
+
 def _product_bank_selected(data):
     """True si el MasterSetup pide banco por producto y estamos en modo real.
 
@@ -1966,53 +2029,18 @@ def approve_documents_core(doc_names, send_request_fn=None, force=False,
     allocation_by_lines = False
     get_lines_for_allocation_fn = None
     consume_allocation_fn = None
-    if selected_receipts is None and _product_bank_selected(data):
-        from qp_supplier_front.infrastructure.adapters import (
-            receipt_consumption_adapter,
-        )
-        from qp_supplier_front.infrastructure.adapters.item_homologation_adapter import (
-            get_homologation_map,
-            get_invoice_detail_lines,
-            resolve_supplier,
-        )
-        from qp_supplier_front.uses_cases.documenteme.approve import (
-            _allocate_products,
-        )
-        from qp_supplier_front.uses_cases.documenteme.product_bank import (
-            homologate_invoice_lines,
-        )
-        from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
-            DEFAULT_EPSILON,
-        )
-
-        def _invoice_lines(doc):
-            supplier = resolve_supplier(doc.get("nvpro_ndoc"))
-            homologation = get_homologation_map(supplier)
-            detail = get_invoice_detail_lines(doc.get("name"))
-            return homologate_invoice_lines(detail, homologation)
-
-        def _available_lines(orders):
-            return receipt_consumption_adapter.available_lines(
-                ", ".join(orders))
-
-        product_receipt_bank_fn = cb.get("receipt_bank_fn", receipt_bank)
-        allocation_fn = lambda docs: _allocate_products(
-            docs,
-            cb.get("po_exists_fn", po_exists),
-            product_receipt_bank_fn,
-            DEFAULT_EPSILON,
-            _invoice_lines,
-            _available_lines,
-            resolve_rule_fn=cb.get("resolve_rule_fn", _resolve_rule),
+    if selected_receipts is None:
+        allocation_fn = make_product_allocation(
+            data,
+            backend,
+            cb,
             is_service_supplier_fn=is_service_supplier_fn,
             resolve_supplier_rule_fn=resolve_supplier_rule_fn,
-            po_supplier_match_fn=cb.get(
-                "po_supplier_match_fn", po_supplier_match),
             is_home_delivery_fn=(
                 None if backend == "GP" else is_delivery_order
             ),
-            cash_without_po_blocks=(backend != "GP"),
         )
+    if allocation_fn is not None:
         allocation_by_lines = True
         get_lines_for_allocation_fn = get_lines_for_product_allocation
         consume_allocation_fn = consume_product_allocation
