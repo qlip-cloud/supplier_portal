@@ -36,7 +36,7 @@ S7. Consumo por línea de recepción y payload con cantidad de la factura y refe
 - T5 — Líneas de payload por producto (split multi-recibo). Route: inline. Status: done (tests: 20 passed).
 - T6 — Promoción E→V / auto-aprobación / auto-asignación. Route: inline. Status: done (tests: 58 incl. coverage).
 - T7 — Selección manual (backend `get_bank`/`apply`). Route: inline. Status: done (tests: 11 pure + resource suite green).
-- T8 — Front (row.html + index.js + enrich). Route: inline. Status: pending.
+- T8 — Front (row.html + index.js + enrich). Route: inline. Status: done (tests: 41; `bench build` pendiente en el sitio).
 - T9 — Superaprobación por líneas asignadas. Route: inline. Status: pending.
 - T10 — Simulación/memoria + seeds. Route: inline. Status: pending.
 - T11 — Suite, docs y rollout. Route: inline. Status: pending.

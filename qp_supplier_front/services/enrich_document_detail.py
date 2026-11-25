@@ -18,6 +18,23 @@ from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
 )
 
 
+def _product_bank_enabled(data):
+    """True si el MasterSetup configura banco por producto (modo real)."""
+    if data is not None:
+        return False
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        resolve_master_setup_source,
+    )
+    from qp_supplier_front.uses_cases.documenteme.bank_mode import (
+        is_product_bank,
+    )
+    try:
+        source = resolve_master_setup_source(data=None)
+        return is_product_bank(source.bank_mode())
+    except Exception:
+        return False
+
+
 def enrich_document_detail(document, data=None, references=None):
     """Enriquece el detalle de un documento con referencias inyectadas.
 
@@ -39,6 +56,8 @@ def enrich_document_detail(document, data=None, references=None):
     document["recepciones_detalle"] = []
     document["recepciones_detalle_por_oc"] = []
     document["hide_unselected_recibos"] = False
+    document["bank_mode"] = (
+        "product" if _product_bank_enabled(data) else "receipt")
 
     _enrich_alerts(document, data)
     _enrich_notification(document, data)
@@ -413,16 +432,51 @@ def _receipts_by_order(refs, orders, qp_invoice=None):
     return receipts
 
 
-def build_receipt_products(items):
+def build_receipt_products(items, consumptions=None, invoice_number=None):
+    """Productos de una recepcion; si hay consumos, agrega disponibilidad.
+
+    `consumptions` son filas de qp_SP_ReceiptLineConsumption. `claimed_qty` es
+    lo reclamado por cualquier factura y `claimed_by_me` lo reclamado por esta
+    factura (invoice_number). `max_qty` = libre + lo mio (para re-seleccionar).
+    """
+    claimed = {}
+    claimed_mine = {}
+    for row in (consumptions or []):
+        if row.get("status") not in ("Reservado", "Consumido"):
+            continue
+        key = row.get("receipt_item")
+        if not key:
+            continue
+        qty = float(row.get("qty") or 0)
+        claimed[key] = claimed.get(key, 0.0) + qty
+        if invoice_number and row.get("invoice_number") == invoice_number:
+            claimed_mine[key] = claimed_mine.get(key, 0.0) + qty
+
     products = []
     for item in items:
-        products.append({
+        product = {
             "codigo": item.get("item_code"),
             "udm": item.get("uom"),
             "cantidad": item.get("qty"),
             "valor_unitario": item.get("rate"),
             "valor_total": item.get("amount"),
-        })
+        }
+        if consumptions is not None:
+            key = item.get("name")
+            used = claimed.get(key, 0.0)
+            mine = claimed_mine.get(key, 0.0)
+            received = float(item.get("qty") or 0)
+            free = max(0.0, received - used)
+            product.update({
+                "receipt_item": key,
+                "receipt": item.get("parent"),
+                "claimed_qty": used,
+                "claimed_by_me": mine > 0,
+                "available_qty": free,
+                "max_qty": free + mine,
+                "selectable": bool(free > 0 or mine > 0),
+            })
+        products.append(product)
     return products
 
 
@@ -514,7 +568,19 @@ def _enrich_receipts_detail(document, purchase_order_number, valid_orders=None,
 
     names = [row.get("name") for row in rows]
     items = refs.receipt_items_for(names)
-    products = build_receipt_products(items)
+    consumptions = None
+    if document.get("bank_mode") == "product" and data is None:
+        from qp_supplier_front.infrastructure.adapters import (
+            receipt_consumption_adapter,
+        )
+        consumptions = receipt_consumption_adapter.get_consumptions(
+            receipt_items=[item.get("name") for item in items],
+        )
+    products = build_receipt_products(
+        items,
+        consumptions=consumptions,
+        invoice_number=document.get("nvfac_nume"),
+    )
 
     products_by_receipt = {}
     for item, product in zip(items, products):

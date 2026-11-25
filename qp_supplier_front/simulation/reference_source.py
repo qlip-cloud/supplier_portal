@@ -75,7 +75,8 @@ class MemoryReferenceSource(object):
                 "parent": ["in", receipt_names],
                 "parenttype": "Purchase Receipt",
             },
-            fields=["parent", "item_code", "uom", "qty", "rate", "amount"],
+            fields=["name", "parent", "item_code", "uom", "qty", "rate",
+                    "amount", "idx"],
             order_by="parent, idx",
         )
 

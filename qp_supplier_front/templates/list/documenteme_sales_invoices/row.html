@@ -246,7 +246,7 @@
             <div class="col-lg-4">
                 <h5 style="color:#004D90;font-size:14px;font-weight:bold;margin:0 0 4px 0">Productos Recepción</h5>
                 {% if row.recepciones_detalle %}
-                <div class="receipt-bank" data-doc="{{ row.name }}" data-stot="{{ row.nvfac_stot or 0 }}">
+                <div class="receipt-bank" data-doc="{{ row.name }}" data-stot="{{ row.nvfac_stot or 0 }}" data-mode="{{ row.bank_mode or 'receipt' }}">
                     {% for group in row.recepciones_detalle_por_oc %}
                     {% if group.recibos %}
                     <div class="receipt-oc-group">
@@ -256,12 +256,14 @@
                         <div class="receipt-header" data-toggle="collapse"
                             data-target="#receipt-products-{{ rb.name.replace(':', '_') }}" aria-expanded="false">
                             <span class="receipt-left">
+                                {% if row.bank_mode != 'product' %}
                                 <input type="checkbox" class="receipt-select{% if not rb.selectable %} force-disabled{% endif %}" name="recepcion"
                                     value="{{ rb.name }}" data-name="{{ rb.name }}" data-amount="{{ rb.monto or 0 }}"
                                     {% if rb.claimed_by_me %}checked{% endif %}
                                     {% if not rb.selectable %}disabled{% endif %}
                                     onclick="event.stopPropagation()"
                                     onchange="window.renderReceiptBankFor && renderReceiptBankFor(this)">
+                                {% endif %}
                                 <span class="receipt-label">{{ rb.etiqueta }}</span>
                                 {% if rb.oc %}<span class="receipt-oc badge" style="font-size:10px;margin-left:6px">{{ rb.oc }}</span>{% endif %}
                             </span>
@@ -274,6 +276,46 @@
                         <div class="collapse" id="receipt-products-{{ rb.name.replace(':', '_') }}">
                             <div class="receipt-card-body">
                                 {% if rb.productos %}
+                                {% if row.bank_mode == 'product' %}
+                                <table class="table inner-table receipt-products-table product-bank-table">
+                                    <thead>
+                                        <tr>
+                                            <th></th>
+                                            <th>Código</th>
+                                            <th>UDM</th>
+                                            <th>Recibido</th>
+                                            <th>Disponible</th>
+                                            <th>Valor unitario</th>
+                                            <th>Cantidad</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for p in rb.productos %}
+                                        <tr class="product-row" data-receipt-item="{{ p.receipt_item }}"
+                                            data-rate="{{ p.valor_unitario or 0 }}" data-max="{{ p.max_qty or 0 }}">
+                                            <td>
+                                                <input type="checkbox" class="product-select{% if not p.selectable %} force-disabled{% endif %}"
+                                                    value="{{ p.receipt_item }}" data-rate="{{ p.valor_unitario or 0 }}"
+                                                    data-max="{{ p.max_qty or 0 }}"
+                                                    {% if p.claimed_by_me %}checked{% endif %}
+                                                    {% if not p.selectable %}disabled{% endif %}
+                                                    onclick="event.stopPropagation()">
+                                            </td>
+                                            <td>{{ p.codigo }}</td>
+                                            <td>{{ p.udm }}</td>
+                                            <td>{{ p.cantidad }}</td>
+                                            <td>{{ p.available_qty }}</td>
+                                            <td style="text-align:right !important">{{ frappe.utils.fmt_money(p.valor_unitario, currency="COP") }}</td>
+                                            <td>
+                                                <input type="number" class="product-qty" min="0" step="any"
+                                                    style="width:90px" value="{{ p.claimed_qty or 0 }}"
+                                                    data-max="{{ p.max_qty or 0 }}" {% if not p.selectable %}disabled{% endif %}>
+                                            </td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                                {% else %}
                                 <table class="table inner-table receipt-products-table">
                                     <thead>
                                         <tr>
@@ -296,6 +338,7 @@
                                         {% endfor %}
                                     </tbody>
                                 </table>
+                                {% endif %}
                                 {% else %}
                                 <div style="color:#8a9099;font-size:12px">Sin datos</div>
                                 {% endif %}

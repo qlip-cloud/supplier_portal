@@ -1384,7 +1384,37 @@ $(document).ready(function () {
         });
     }
 
+    function productBankState($bank) {
+        var stot = parseFloat($bank.attr("data-stot")) || 0;
+        var sum = 0;
+        var count = 0;
+        $bank.find(".product-row").each(function () {
+            var $row = $(this);
+            var $chk = $row.find(".product-select");
+            if (!$chk.prop("checked")) {
+                return;
+            }
+            var qty = parseFloat($row.find(".product-qty").val()) || 0;
+            var rate = parseFloat($chk.attr("data-rate")) || 0;
+            sum += qty * rate;
+            count++;
+        });
+        var epsilon = 0.01;
+        var classification;
+        if (sum > stot + epsilon) {
+            classification = "excede";
+        } else if (Math.abs(sum - stot) <= epsilon) {
+            classification = "completo";
+        } else {
+            classification = "parcial";
+        }
+        return { sum: sum, count: count, stot: stot, classification: classification };
+    }
+
     function receiptBankState($bank) {
+        if ($bank.attr("data-mode") === "product") {
+            return productBankState($bank);
+        }
         var stot = parseFloat($bank.attr("data-stot")) || 0;
         var sum = 0;
         var count = 0;
@@ -1419,6 +1449,7 @@ $(document).ready(function () {
         if ($bank.length === 0) {
             return;
         }
+        var isProduct = $bank.attr("data-mode") === "product";
         var state = receiptBankState($bank);
         $bank.find(".receipt-selected-sum").text(
             fmtMoney(state.sum) + " / " + fmtMoney(state.stot)
@@ -1432,6 +1463,27 @@ $(document).ready(function () {
             "disabled",
             state.count === 0
         );
+
+        if (isProduct) {
+            $bank.find(".product-row").each(function () {
+                var $row = $(this);
+                var $chk = $row.find(".product-select");
+                var $qty = $row.find(".product-qty");
+                var selectable = !$chk.hasClass("force-disabled")
+                    && !$chk.prop("disabled");
+                if ($chk.prop("checked") && selectable) {
+                    var max = parseFloat($qty.attr("data-max")) || 0;
+                    var val = parseFloat($qty.val()) || 0;
+                    if (val > max) {
+                        $qty.val(max);
+                    }
+                    $qty.prop("disabled", false);
+                } else {
+                    $qty.prop("disabled", true);
+                }
+            });
+            return;
+        }
 
         // Completo: ya se cubre el total; bloquea marcar mas recibos.
         $bank.find(".receipt-select").each(function () {
@@ -1463,31 +1515,68 @@ $(document).ready(function () {
         renderReceiptBankFor(this);
     });
 
+    $(document).on("change", ".product-select, .product-qty", function () {
+        renderReceiptBankFor(this);
+    });
+
     $(document).on("click", ".receipt-apply", function () {
         var $bank = $(this).closest(".receipt-bank");
         var docName = $bank.attr("data-doc");
         var state = receiptBankState($bank);
-        var receiptNames = [];
-        $bank.find(".receipt-select:checked").each(function () {
-            receiptNames.push($(this).val());
-        });
+        var isProduct = $bank.attr("data-mode") === "product";
+        var payload = { doc_name: docName };
+        var countLabel;
 
-        if (receiptNames.length === 0) {
-            frappe.msgprint("Seleccione al menos un recibo para aplicar.");
-            return;
+        if (isProduct) {
+            var selections = [];
+            var invalid = false;
+            $bank.find(".product-row").each(function () {
+                var $row = $(this);
+                var $chk = $row.find(".product-select");
+                if (!$chk.prop("checked")) {
+                    return;
+                }
+                var qty = parseFloat($row.find(".product-qty").val()) || 0;
+                var max = parseFloat($chk.attr("data-max")) || 0;
+                if (qty <= 0 || qty > max + 0.000001) {
+                    invalid = true;
+                    return;
+                }
+                selections.push({ receipt_item: $chk.val(), qty: qty });
+            });
+            if (invalid || selections.length === 0) {
+                frappe.msgprint(
+                    "Revise las cantidades: deben ser mayores a 0 y no exceder "
+                    + "lo disponible por producto."
+                );
+                return;
+            }
+            payload.selections = JSON.stringify(selections);
+            countLabel = selections.length + " producto(s)";
+        } else {
+            var receiptNames = [];
+            $bank.find(".receipt-select:checked").each(function () {
+                receiptNames.push($(this).val());
+            });
+            if (receiptNames.length === 0) {
+                frappe.msgprint("Seleccione al menos un recibo para aplicar.");
+                return;
+            }
+            payload.receipt_names = JSON.stringify(receiptNames);
+            countLabel = receiptNames.length + " recibo(s)";
         }
 
         var msg;
         if (state.classification === "completo") {
-            msg = "Al confirmar se aplicar\u00e1n " + state.count +
-                " recibo(s) a la factura (quedar\u00e1n vinculados). \u00bfDesea continuar?";
+            msg = "Al confirmar se aplicar\u00e1n " + countLabel +
+                " a la factura. \u00bfDesea continuar?";
         } else if (state.classification === "excede") {
-            msg = "El valor de las recepciones seleccionadas (" + fmtMoney(state.sum) +
-                ") excede el total de la factura (" + fmtMoney(state.stot) +
-                "). Las recepciones son indivisibles, por lo que se aplicar\u00e1n completas. \u00bfDesea continuar?";
+            msg = "La selecci\u00f3n excede el total de la factura. " +
+                "\u00bfDesea continuar?";
         } else {
-            msg = "El monto seleccionado (" + fmtMoney(state.sum) + ") no cubre el total de la factura (" +
-                fmtMoney(state.stot) + "). Los recibos quedar\u00e1n aplicados a esta factura y no estar\u00e1n disponibles para otras. \u00bfDesea continuar?";
+            msg = "La selecci\u00f3n no cubre el total de la factura. " +
+                "Quedar\u00e1 aplicada y no estar\u00e1 disponible para otras " +
+                "facturas. \u00bfDesea continuar?";
         }
 
         frappe.confirm(msg, function () {
@@ -1498,19 +1587,20 @@ $(document).ready(function () {
                 overlayEl.style.display = "block";
             }
 
-            petition_get_data({
-                doc_name: docName,
-                receipt_names: JSON.stringify(receiptNames)
-            }, "qp_supplier_front.resources.documenteme.receipt_selection.apply", function (response) {
-                if (overlayEl) {
-                    overlayEl.onclick = savedOnClick;
-                    overlayEl.style.display = "none";
+            petition_get_data(
+                payload,
+                "qp_supplier_front.resources.documenteme.receipt_selection.apply",
+                function (response) {
+                    if (overlayEl) {
+                        overlayEl.onclick = savedOnClick;
+                        overlayEl.style.display = "none";
+                    }
+                    frappe.msgprint(response.msg);
+                    if (response.status === 200) {
+                        refreshInvoiceRow(docName);
+                    }
                 }
-                frappe.msgprint(response.msg);
-                if (response.status === 200) {
-                    refreshInvoiceRow(docName);
-                }
-            });
+            );
         }, function () {
             // Cancelar: la seleccion queda intacta.
         });
