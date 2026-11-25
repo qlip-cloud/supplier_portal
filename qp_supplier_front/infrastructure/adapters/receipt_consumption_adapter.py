@@ -1,0 +1,219 @@
+# -*- coding: utf-8 -*-
+"""
+receipt_consumption_adapter.py
+==============================
+Adaptador de infraestructura del consumo por linea de recepcion
+(`qp_SP_ReceiptLineConsumption`) para el banco por producto.
+
+- available_lines: lineas de `Purchase Receipt Item` con su disponibilidad
+  (`qty - consumos activos`).
+- reserve_lines: reserva atomica (lock + re-chequeo + insert) de una seleccion
+  por linea; todo-o-nada.
+- consume_lines / release_lines: transiciones de estado de la factura.
+- list_for_invoice / consumed_amount: lectura para superaprobacion.
+
+Lazy imports de frappe (patron frappe_module) para poder importar el modulo sin
+Frappe instalado.
+"""
+
+from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
+    parse_purchase_orders,
+)
+from qp_supplier_front.uses_cases.documenteme.receipt_consumption import (
+    ACTIVE_STATUSES,
+    available_by_item as _available_by_item,
+    plan_reservation,
+    with_availability,
+)
+
+CONSUMPTION_DOCTYPE = "qp_SP_ReceiptLineConsumption"
+RECEIPT_ITEM_DOCTYPE = "Purchase Receipt Item"
+
+
+def _frappe(frappe_module=None):
+    if frappe_module is not None:
+        return frappe_module
+    import frappe
+    return frappe
+
+
+def get_receipt_lines(purchase_order, frappe_module=None):
+    """Lineas crudas de las recepciones de las OC (multi-OC soportado)."""
+    frappe = _frappe(frappe_module)
+    orders = parse_purchase_orders(purchase_order)
+    if not orders:
+        return []
+
+    filters = {"qp_supplier_oc": orders[0]}
+    if len(orders) > 1:
+        filters = {"qp_supplier_oc": ["in", orders]}
+    receipts = frappe.get_all(
+        "Purchase Receipt",
+        filters=filters,
+        fields=["name", "qp_supplier_oc", "posting_date"],
+    )
+    oc_by_receipt = {
+        row.get("name"): row.get("qp_supplier_oc") or ""
+        for row in receipts
+    }
+    names = list(oc_by_receipt)
+    if not names:
+        return []
+
+    items = frappe.get_all(
+        RECEIPT_ITEM_DOCTYPE,
+        filters={"parent": ["in", names], "parenttype": "Purchase Receipt"},
+        fields=["name", "parent", "item_code", "qty", "rate", "idx", "uom"],
+        order_by="parent, idx",
+    )
+    return [
+        {
+            "receipt": item.get("parent") or "",
+            "oc": oc_by_receipt.get(item.get("parent")) or "",
+            "receipt_item": item.get("name") or "",
+            "item_code": item.get("item_code") or "",
+            "qty": item.get("qty") or 0,
+            "rate": item.get("rate") or 0,
+            "idx": item.get("idx") or 0,
+            "uom": item.get("uom") or "",
+        }
+        for item in items
+    ]
+
+
+def get_consumptions(receipt_items=None, invoice_doc=None, frappe_module=None):
+    """Filas de consumo activas (Reservado/Consumido)."""
+    frappe = _frappe(frappe_module)
+    filters = {"status": ["in", list(ACTIVE_STATUSES)]}
+    if receipt_items is not None:
+        if not receipt_items:
+            return []
+        filters["receipt_item"] = ["in", list(receipt_items)]
+    if invoice_doc is not None:
+        filters["invoice_doc"] = invoice_doc
+    return frappe.get_all(
+        CONSUMPTION_DOCTYPE,
+        filters=filters,
+        fields=[
+            "name", "purchase_receipt", "receipt_item", "item_code",
+            "qty", "unit_price", "invoice_doc", "invoice_number", "status",
+        ],
+    )
+
+
+def available_lines(purchase_order, frappe_module=None):
+    """Lineas de recepcion con `consumed_qty` y `available_qty`."""
+    lines = get_receipt_lines(purchase_order, frappe_module=frappe_module)
+    if not lines:
+        return []
+    consumptions = get_consumptions(
+        receipt_items=[line.get("receipt_item") for line in lines],
+        frappe_module=frappe_module,
+    )
+    return with_availability(lines, consumptions)
+
+
+def available_by_item(purchase_order, frappe_module=None):
+    """Disponibilidad agregada por `item_code` de las OC."""
+    return _available_by_item(
+        available_lines(purchase_order, frappe_module=frappe_module))
+
+
+def _lock_receipt_items(receipt_item_names, frappe):
+    """Bloquea las filas de `Purchase Receipt Item` hasta el commit.
+
+    Serializa las reservas concurrentes sobre las mismas lineas para que el
+    re-chequeo de disponibilidad sea consistente.
+    """
+    if not receipt_item_names:
+        return
+    placeholders = ", ".join(["%s"] * len(receipt_item_names))
+    frappe.db.sql(
+        "SELECT name FROM `tabPurchase Receipt Item` WHERE name IN ({}) "
+        "FOR UPDATE".format(placeholders),
+        list(receipt_item_names),
+    )
+
+
+def reserve_lines(doc, selections, frappe_module=None):
+    """Reserva lineas para una factura (todo-o-nada).
+
+    selections: [{receipt_item, qty}]
+    Retorna {"ok": bool, "error": str, "failed": [receipt_item], "reserved": []}.
+    No commitea: el llamador decide (la transaccion sigue abierta).
+    """
+    frappe = _frappe(frappe_module)
+    keys = [row.get("receipt_item") for row in (selections or [])
+            if row.get("receipt_item")]
+    if not keys:
+        return {"ok": False, "error": "Seleccione al menos un producto",
+                "failed": [], "reserved": []}
+
+    _lock_receipt_items(keys, frappe)
+
+    lines = available_lines(doc.get("nvfac_orde"), frappe_module=frappe)
+    lines_by_row = {line.get("receipt_item"): line for line in lines}
+    ok, error, failed = plan_reservation(selections, lines_by_row)
+    if not ok:
+        return {"ok": False, "error": error, "failed": failed, "reserved": []}
+
+    invoice_doc = doc.get("name")
+    invoice_number = doc.get("nvfac_nume")
+    reserved = []
+    for selection in (selections or []):
+        key = selection.get("receipt_item")
+        line = lines_by_row.get(key) or {}
+        frappe.get_doc({
+            "doctype": CONSUMPTION_DOCTYPE,
+            "purchase_receipt": line.get("receipt") or "",
+            "receipt_item": key,
+            "item_code": line.get("item_code") or "",
+            "qty": selection.get("qty"),
+            "unit_price": line.get("rate") or 0,
+            "invoice_doc": invoice_doc,
+            "invoice_number": invoice_number,
+            "status": "Reservado",
+        }).insert(ignore_permissions=True)
+        reserved.append(key)
+    return {"ok": True, "error": "", "failed": [], "reserved": reserved}
+
+
+def release_lines(doc, frappe_module=None):
+    """Libera (cancela) las reservas de la factura."""
+    frappe = _frappe(frappe_module)
+    invoice_doc = doc.get("name")
+    if not invoice_doc:
+        return 0
+    frappe.db.sql(
+        "UPDATE `tabqp_SP_ReceiptLineConsumption` SET status = 'Cancelado' "
+        "WHERE invoice_doc = %s AND status = 'Reservado'",
+        [invoice_doc],
+    )
+    return True
+
+
+def consume_lines(doc, frappe_module=None):
+    """Marca como consumidas las reservas de la factura (post-aprobacion)."""
+    frappe = _frappe(frappe_module)
+    invoice_doc = doc.get("name")
+    if not invoice_doc:
+        return 0
+    frappe.db.sql(
+        "UPDATE `tabqp_SP_ReceiptLineConsumption` SET status = 'Consumido' "
+        "WHERE invoice_doc = %s AND status = 'Reservado'",
+        [invoice_doc],
+    )
+    return True
+
+
+def list_for_invoice(invoice_doc, frappe_module=None):
+    """Consumos activos de una factura (Reservado/Consumido)."""
+    return get_consumptions(invoice_doc=invoice_doc, frappe_module=frappe_module)
+
+
+def consumed_amount(invoice_doc, frappe_module=None):
+    """Monto asignado (cantidad x precio) de los consumos activos."""
+    total = 0.0
+    for row in list_for_invoice(invoice_doc, frappe_module=frappe_module):
+        total += float(row.get("qty") or 0) * float(row.get("unit_price") or 0)
+    return total

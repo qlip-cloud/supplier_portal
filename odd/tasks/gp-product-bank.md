@@ -30,7 +30,7 @@ S7. Consumo por línea de recepción y payload con cantidad de la factura y refe
 ## Tasks
 
 - T1 — Config `documenteme_bank_mode` + `bank_mode()` real/memoria + helper puro. Route: inline. Status: done (tests: 10 passed).
-- T2 — Doctype `qp_SP_ReceiptLineConsumption` + adapter de disponibilidad/reserva/consumo. Route: inline. Status: pending.
+- T2 — Doctype `qp_SP_ReceiptLineConsumption` + adapter de disponibilidad/reserva/consumo. Route: inline. Status: done (tests: 18 passed).
 - T3 — Núcleo puro `uses_cases/documenteme/product_bank.py` + tests. Route: inline. Status: pending.
 - T4 — Puerto `allocation_port` + cableado en `approve_documents_core`. Route: inline. Status: pending.
 - T5 — Líneas de payload por producto (split multi-recibo). Route: inline. Status: pending.
