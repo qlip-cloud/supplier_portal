@@ -700,6 +700,29 @@ def resolve_gp_tipo(is_service_supplier, has_receipts):
     return GP_TIPO_ENVIO_FACTURA
 
 
+# Descripcion legible del tipoFacturaDoc para el aviso previo a la aprobacion
+# manual (el usuario ve la descripcion, no el codigo numerico).
+GP_TIPO_LABELS = {
+    GP_TIPO_ENVIO: "Envío (con recepciones)",
+    GP_TIPO_ENVIO_FACTURA: "Envío Factura (sin recepciones)",
+    GP_TIPO_CXP: "CxP (proveedor de servicio)",
+    GP_TIPO_NC: "Nota Crédito (referencia a CxP)",
+    GP_TIPO_NC_5: "Nota Crédito tipo 5 (referencia a factura 1/2)",
+}
+
+
+def gp_tipo_label(tipo):
+    """Descripcion del tipoFacturaDoc GP ("" si no es un tipo conocido).
+
+    Se usa en la pre-validacion para avisar que tipo de factura se enviara
+    antes de la aprobacion manual.
+    """
+    try:
+        return GP_TIPO_LABELS.get(int(tipo), "")
+    except (TypeError, ValueError):
+        return ""
+
+
 def map_nc_gp_tipo(referenced_gp_tipo):
     """TipoFacturaDoc de una nota de credito segun el tipo de la factura de
     compra que referencia (gp_tipo_factura_doc de qp_SP_PurchaseInvoice).

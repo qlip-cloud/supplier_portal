@@ -784,5 +784,100 @@ class TestSimGpDocumentemeInMemory(unittest.TestCase):
         self.assertEqual(violations, [])
 
 
+class TestTiposEnvioGpInMemory(unittest.TestCase):
+    """Descripcion del tipoFacturaDoc GP antes de aprobar (pre-validacion)."""
+
+    def setUp(self):
+        session.reset()
+        self.store = MemoryStore()
+        seeds.seed_gp_scenario(self.store)
+        self.addCleanup(session.reset)
+
+    def _invoice_types(self, doc_names, backend="GP"):
+        with patch.object(_approve_base.runtime, "is_simulation_enabled",
+                          return_value=True), \
+             patch.object(_approve_base, "frappe", MagicMock()), \
+             patch("qp_supplier_front.simulation.session.store",
+                   return_value=self.store):
+            return _approve_base.collect_invoice_types(
+                doc_names, backend=backend
+            )
+
+    def _seed_receipt(self, purchase_order, invoice=""):
+        self.store.insert("qp_SP_PurchaseReceipt", {
+            "name": "REC-{}".format(purchase_order),
+            "qp_supplier_oc": purchase_order,
+            "total": 10,
+            "posting_date": "2026-09-01",
+            "qp_invoice": invoice,
+        })
+
+    def test_envio_factura_sin_recepciones(self):
+        name = _seed_doc(self.store)
+
+        types = self._invoice_types([name])
+
+        self.assertEqual(len(types), 1)
+        self.assertEqual(types[0]["nvfac_nume"], "FAC-GP-0001")
+        self.assertEqual(types[0]["tipo"], 2)
+        self.assertEqual(
+            types[0]["label"], "Envío Factura (sin recepciones)")
+        self.assertEqual(types[0]["error"], "")
+
+    def test_envio_con_recepciones(self):
+        name = _seed_doc(self.store, nume="FAC-GP-REC-0001")
+        self._seed_receipt("GP-PO-0001")
+
+        types = self._invoice_types([name])
+
+        self.assertEqual(types[0]["tipo"], 1)
+        self.assertEqual(types[0]["label"], "Envío (con recepciones)")
+
+    def test_cxp_proveedor_servicio(self):
+        name = _seed_doc(
+            self.store,
+            nit=seeds.GP_SIM_SERVICE_NIT,
+            nume="FAC-GP-SRV-0100",
+            nvfac_orde="GP-PO-SRV",
+        )
+
+        types = self._invoice_types([name])
+
+        self.assertEqual(types[0]["tipo"], 3)
+        self.assertEqual(types[0]["label"], "CxP (proveedor de servicio)")
+
+    def test_nota_credito_tipo5_descripcion(self):
+        name = _seed_nc_doc(self.store, "SETT0501400", pi_gp_tipo=2,
+                            purchase_order="PO-REF-0010", bank_qty=5,
+                            confirmation_id="REC-CONF-1400")
+
+        types = self._invoice_types([name])
+
+        self.assertEqual(types[0]["tipo"], 5)
+        self.assertEqual(
+            types[0]["label"],
+            "Nota Crédito tipo 5 (referencia a factura 1/2)")
+
+    def test_nota_credito_sin_referencia_reporta_error(self):
+        name = _seed_doc(
+            self.store,
+            nume="NC-GP-NOREF-0100",
+            nvfac_conv="2",
+            nvfac_orde="",
+            nvtip_docu="C",
+        )
+
+        types = self._invoice_types([name])
+
+        self.assertIsNone(types[0]["tipo"])
+        self.assertEqual(types[0]["label"], "")
+        self.assertIn("referencia", types[0]["error"].lower())
+
+    def test_backend_bc_no_reporta_tipos(self):
+        name = _seed_doc(self.store)
+
+        self.assertEqual(self._invoice_types([name], backend="BC"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

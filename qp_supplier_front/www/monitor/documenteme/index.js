@@ -192,6 +192,7 @@ $(document).ready(function () {
             }
 
             var violations = (response.data && response.data.violations) || [];
+            var invoiceTypes = (response.data && response.data.invoice_types) || [];
 
             var renderViolations = function (items) {
                 return items.map(function (item) {
@@ -203,6 +204,28 @@ $(document).ready(function () {
                     return html;
                 }).join("");
             };
+
+            // Solo backend GP: descripcion del tipoFacturaDoc que se enviara.
+            // El tipo se muestra en negrita para que sea facilmente visible.
+            var renderInvoiceTypes = function (items) {
+                if (!items || items.length === 0) {
+                    return "";
+                }
+                var html = "<strong>Tipo de env&iacute;o a GP:</strong><ul>";
+                items.forEach(function (item) {
+                    var tipo = item.label
+                        ? "Tipo de env&iacute;o <strong>" + escapeHtml(item.label) + "</strong>"
+                        : "Tipo de env&iacute;o <strong>no determinado</strong>";
+                    var error = item.error
+                        ? " <em>(" + escapeHtml(item.error) + ")</em>"
+                        : "";
+                    html += "<li><strong>" + escapeHtml(item.nvfac_nume || "") +
+                        "</strong>: " + tipo + error + "</li>";
+                });
+                return html + "</ul>";
+            };
+
+            var typesHtml = renderInvoiceTypes(invoiceTypes);
 
             var blocking = violations.filter(function (item) {
                 return item.blocking;
@@ -219,11 +242,24 @@ $(document).ready(function () {
                 return !item.blocking;
             });
             if (forceable.length === 0) {
-                doApprove(false);
+                if (!typesHtml) {
+                    doApprove(false);
+                    return;
+                }
+                frappe.confirm(
+                    typesHtml + "<br>&iquest;Desea continuar con la aprobaci&oacute;n?",
+                    function () {
+                        doApprove(false);
+                    },
+                    function () {
+                        // Cancelar: no se aprueba nada, la selecci&oacute;n queda intacta.
+                    }
+                );
                 return;
             }
 
             frappe.confirm(
+                (typesHtml ? typesHtml + "<br>" : "") +
                 "Las siguientes facturas no cumplen las condiciones de aprobaci&oacute;n autom&aacute;tica:<br><ul>" + renderViolations(forceable) + "</ul>&iquest;Desea continuar con la aprobaci&oacute;n de todas las facturas seleccionadas?",
                 function () {
                     doApprove(true);

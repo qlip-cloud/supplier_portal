@@ -2246,6 +2246,51 @@ def collect_document_violations(doc_names, backend="BC"):
     return list(by_nume.values())
 
 
+def collect_invoice_types(doc_names, backend="BC"):
+    """TipoFacturaDoc que se enviara por factura (aviso pre-aprobacion, GP).
+
+    Sin efectos secundarios. Reutiliza las mismas funciones que el envio real
+    (builder GP) para que la vista previa no derive del tipo efectivo:
+
+    - Nota Credito: resolve_nc_tipo_fn(doc) -> (4|5, "") o (None, error).
+    - Resto: resolve_gp_tipo_fn(doc) -> 1 (recepciones) / 2 (sin) / 3 (CxP).
+
+    El tipo 1/2/3 no depende de la seleccion de recepciones (el banco incluye
+    los recibos ya consumidos), por lo que aplicar/liberar recibos no cambia
+    la descripcion mostrada.
+
+    Solo reporta con backend GP: BC envia siempre tipoFacturaDoc "Estándar".
+    Retorna [{"name", "nvfac_nume", "tipo", "label", "error"}].
+    """
+    if backend != "GP":
+        return []
+
+    from qp_supplier_front.uses_cases.documenteme.approve import gp_tipo_label
+
+    components = runtime.resolve()
+    cb = components.get("approve_callbacks") or {}
+    get_docs_fn = cb.get("get_docs_fn", get_docs)
+    resolve_gp_tipo_fn = cb.get("resolve_gp_tipo_fn", resolve_gp_tipo_for_doc)
+    resolve_nc_tipo_fn = cb.get("resolve_nc_tipo_fn", resolve_nc_gp_tipo_doc)
+
+    entries = []
+    for doc in get_docs_fn(doc_names) or []:
+        tipo = None
+        error = ""
+        if is_credit_note(doc.get("nvtip_docu")):
+            tipo, error = resolve_nc_tipo_fn(doc)
+        else:
+            tipo = resolve_gp_tipo_fn(doc)
+        entries.append({
+            "name": doc.get("name"),
+            "nvfac_nume": doc.get("nvfac_nume"),
+            "tipo": tipo,
+            "label": gp_tipo_label(tipo),
+            "error": error or "",
+        })
+    return entries
+
+
 def _active_invoice_count(purchase_order, data=None):
     """Numero de facturas documenteme activas (E/V/T) que comparten alguna OC.
 

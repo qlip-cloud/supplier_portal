@@ -15,7 +15,9 @@ from unittest.mock import MagicMock
 sys.modules["frappe"] = MagicMock()
 
 from qp_supplier_front.uses_cases.documenteme.approve import (
+    GP_TIPO_CXP,
     GP_TIPO_ENVIO,
+    GP_TIPO_ENVIO_FACTURA,
     GP_TIPO_NC,
     GP_TIPO_NC_5,
     apply_invoice_unit_prices,
@@ -23,6 +25,7 @@ from qp_supplier_front.uses_cases.documenteme.approve import (
     build_gp_vendor_invoice_line,
     build_payload,
     consolidate_gp_lines,
+    gp_tipo_label,
     invoice_matches_lines,
     make_gp_invoice_builder,
     make_invoice_builder,
@@ -189,6 +192,29 @@ class TestResolveGpTipo(unittest.TestCase):
 
     def test_sin_recepciones_tipo_envio_factura(self):
         self.assertEqual(resolve_gp_tipo(False, False), 2)
+
+
+class TestGpTipoLabel(unittest.TestCase):
+    """Descripcion legible del tipoFacturaDoc (lo que ve el usuario al aprobar)."""
+
+    def test_descripcion_por_tipo(self):
+        self.assertEqual(
+            gp_tipo_label(GP_TIPO_ENVIO), "Envío (con recepciones)")
+        self.assertEqual(
+            gp_tipo_label(GP_TIPO_ENVIO_FACTURA),
+            "Envío Factura (sin recepciones)")
+        self.assertEqual(
+            gp_tipo_label(GP_TIPO_CXP), "CxP (proveedor de servicio)")
+        self.assertEqual(
+            gp_tipo_label(GP_TIPO_NC), "Nota Crédito (referencia a CxP)")
+        self.assertEqual(
+            gp_tipo_label(GP_TIPO_NC_5),
+            "Nota Crédito tipo 5 (referencia a factura 1/2)")
+
+    def test_tipo_desconocido_sin_descripcion(self):
+        self.assertEqual(gp_tipo_label(None), "")
+        self.assertEqual(gp_tipo_label(0), "")
+        self.assertEqual(gp_tipo_label("x"), "")
 
 
 class TestConsolidateGpLines(unittest.TestCase):
