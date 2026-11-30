@@ -182,6 +182,23 @@ def _product_apply_message(classification):
 
 
 def _apply_products(doc, selections, data):
+    # Seleccion vacia = liberar lo ya aplicado (desmarcar y aplicar).
+    if not selections:
+        current = receipt_consumption_adapter.list_for_invoice(
+            doc.get("name"), frappe_module=frappe)
+        if not current:
+            response(400, "Seleccione al menos un producto para aplicar")
+            return
+        receipt_consumption_adapter.release_lines(
+            doc, frappe_module=frappe)
+        _commit(data)
+        response(
+            200,
+            "Se liberaron los productos aplicados a la factura.",
+            {"mode": "product", "classification": "parcial", "selections": []},
+        )
+        return
+
     invoice_lines, missing = _document_invoice_lines(doc)
     if missing:
         response(400, (

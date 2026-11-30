@@ -56,6 +56,7 @@ from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
 from qp_supplier_front.uses_cases.documenteme.product_bank import (
     REASON_PRICE_MISMATCH,
     REASON_QTY_SHORTFALL,
+    invoice_line_qty_rate,
     pack_invoices as pack_product_invoices,
 )
 from qp_supplier_front.uses_cases.documenteme.receipt_selection import (
@@ -837,13 +838,12 @@ def consolidate_gp_lines(detail_lines, homologation_map, oc_items=None,
             continue
         if oc_items is not None and bc_code not in oc_by_code:
             continue
-        qty = float(line.get("nvdet_tcan") or 0)
-        value = float(line.get("nvdet_valo") or 0)
+        qty, rate = invoice_line_qty_rate(line)
         bucket = agg.setdefault(
             bc_code, {"qty": 0.0, "amount": 0.0}
         )
         bucket["qty"] += qty
-        bucket["amount"] += qty * value
+        bucket["amount"] += qty * rate
 
     lines = _consolidate_gp_buckets(agg, order_no)
     for line in lines:
@@ -1026,10 +1026,11 @@ def homologate_lines(detail_lines, homologation_map, order_no="", receiving_no="
         if not bc_item_code:
             missing_codes.append(supplier_code)
             continue
+        qty, rate = invoice_line_qty_rate(line)
         lines.append({
             "item_code": bc_item_code,
-            "qty": line.get("nvdet_tcan") or 0,
-            "rate": line.get("nvdet_valo") or 0,
+            "qty": qty,
+            "rate": rate,
             "idx": i,
             "uom": "",
             "receiving_no": receiving_no,

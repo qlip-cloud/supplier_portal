@@ -4,7 +4,7 @@
     <div class="receipt-oc-group">
         <div class="receipt-oc-title" style="color:#004D90;font-size:12px;font-weight:bold;margin:6px 0 4px 0">OC: {{ group.numero }}</div>
     {% for rb in group.recibos %}
-    <div class="receipt-item" data-search="{{ ((rb.etiqueta or '') ~ ' ' ~ (rb.name or '') ~ ' ' ~ (rb.oc or '')) | lower }}">
+    <div class="receipt-item" data-search="{{ ((rb.etiqueta or '') ~ ' ' ~ (rb.name or '') ~ ' ' ~ (rb.oc or '')) | lower }}" data-claimed="{{ 1 if rb.claimed_by_me else 0 }}">
         <div class="receipt-header" data-toggle="collapse"
             data-target="#receipt-products-{{ rb.name.replace(':', '_') }}" aria-expanded="false">
             <span class="receipt-left">
@@ -44,7 +44,9 @@
                     <tbody>
                         {% for p in rb.productos %}
                         <tr class="product-row" data-receipt-item="{{ p.receipt_item }}"
-                            data-rate="{{ p.valor_unitario or 0 }}" data-max="{{ p.max_qty or 0 }}">
+                            data-rate="{{ p.valor_unitario or 0 }}" data-max="{{ p.max_qty or 0 }}"
+                            data-received="{{ p.cantidad or 0 }}"
+                            data-claimed="{{ 1 if p.claimed_by_me else 0 }}">
                             <td>
                                 <input type="checkbox" class="product-select{% if not p.selectable %} force-disabled{% endif %}"
                                     value="{{ p.receipt_item }}" data-rate="{{ p.valor_unitario or 0 }}"

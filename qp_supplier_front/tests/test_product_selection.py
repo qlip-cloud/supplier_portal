@@ -9,6 +9,10 @@ Ejecutar con: /workspace/development/mentum_localhost/env/bin/pytest \
 """
 import unittest
 
+from qp_supplier_front.uses_cases.documenteme.product_bank import (
+    homologate_invoice_lines,
+    invoice_line_qty_rate,
+)
 from qp_supplier_front.uses_cases.documenteme.receipt_selection import (
     classify_product_selection,
     product_selection_amount,
@@ -157,6 +161,37 @@ class ValidateProductApplyTest(unittest.TestCase):
         )
         self.assertFalse(ok)
         self.assertIn("insuficiente", error)
+
+
+class InvoiceLineStotTest(unittest.TestCase):
+    """El monto autoritativo de la linea es nvdet_stot (cuadra con nvfac_stot)."""
+
+    def test_linea_normal_usa_valor_unitario(self):
+        qty, rate = invoice_line_qty_rate(
+            {"nvdet_tcan": 2, "nvdet_valo": 100, "nvdet_stot": 200})
+        self.assertEqual((qty, rate), (2, 100))
+
+    def test_linea_descuadrada_usa_stot(self):
+        # Caso real SETT0501384: 1 x 126320 pero stot 1216434.09.
+        qty, rate = invoice_line_qty_rate(
+            {"nvdet_tcan": 1, "nvdet_valo": 126320,
+             "nvdet_stot": 1216434.09})
+        self.assertEqual(qty, 1)
+        self.assertAlmostEqual(rate, 1216434.09)
+
+    def test_sin_stot_usa_valor_unitario(self):
+        qty, rate = invoice_line_qty_rate(
+            {"nvdet_tcan": 3, "nvdet_valo": 50})
+        self.assertEqual((qty, rate), (3, 50))
+
+    def test_homologacion_usa_stot(self):
+        lines, missing = homologate_invoice_lines(
+            [{"nvpro_codi": "0001002", "nvdet_tcan": 1,
+              "nvdet_valo": 126320, "nvdet_stot": 1216434.09}],
+            {"0001002": "6010102018"},
+        )
+        self.assertEqual(missing, [])
+        self.assertAlmostEqual(lines[0]["rate"], 1216434.09)
 
 
 if __name__ == "__main__":

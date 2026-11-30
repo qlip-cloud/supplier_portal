@@ -41,11 +41,32 @@ def _rate_key(rate):
     return round(_to_float(rate), 2)
 
 
+def invoice_line_qty_rate(row, epsilon=DEFAULT_EPSILON):
+    """Cantidad y precio unitario efectivo de una linea de factura.
+
+    El monto autoritativo de la linea es `nvdet_stot` (subtotal que reporta el
+    proveedor y que cuadra con `nvfac_stot`). Cuando `nvdet_stot` difiere de
+    `cantidad * nvdet_valo` (lineas con valor adicional/ajustes), el precio
+    efectivo es `nvdet_stot / cantidad` para que el monto de la linea y la
+    cabecera de la factura cuadren.
+    """
+    qty = _to_float((row or {}).get("nvdet_tcan"))
+    value = _to_float((row or {}).get("nvdet_valo"))
+    subtotal = (row or {}).get("nvdet_stot")
+    if subtotal is None or qty <= 0:
+        return qty, value
+    subtotal = _to_float(subtotal)
+    if abs(subtotal - qty * value) <= epsilon:
+        return qty, value
+    return qty, (subtotal / qty)
+
+
 def homologate_invoice_lines(detail_lines, homologation_map):
     """Traduce codigo proveedor -> codigo de sistema usando la homologacion.
 
     Retorna (lines, missing_codes). Una linea sin homologacion no se puede
-    asignar y su codigo se reporta en missing_codes.
+    asignar y su codigo se reporta en missing_codes. La cantidad y el precio
+    salen de `invoice_line_qty_rate` (monto autoritativo `nvdet_stot`).
     """
     lines = []
     missing = []
@@ -60,10 +81,11 @@ def homologate_invoice_lines(detail_lines, homologation_map):
             if source not in missing:
                 missing.append(source)
             continue
+        qty, rate = invoice_line_qty_rate(row)
         lines.append({
             "item_code": mapped,
-            "qty": _to_float(row.get("nvdet_tcan")),
-            "rate": _to_float(row.get("nvdet_valo")),
+            "qty": qty,
+            "rate": rate,
             "source_code": source,
         })
     return lines, missing

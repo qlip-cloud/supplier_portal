@@ -1940,6 +1940,126 @@ def _product_bank_selected(data):
         return False
 
 
+MUST_APPLY_PRODUCTS_WARNING = (
+    "La orden de compra {} tiene recepciones; debe aplicar en la factura los "
+    "productos que la respaldan"
+)
+
+
+def make_manual_product_allocation(backend="BC", is_service_supplier_fn=None,
+                                   is_home_delivery_fn=None):
+    """Asignacion fija desde las reservas manuales por producto.
+
+    En modo `Por Producto` la seleccion manual reserva lineas de recepcion
+    (`qp_SP_ReceiptLineConsumption`); la aprobacion envia exactamente esas
+    lineas, sin re-asignar. Las facturas de credito sin reservas se bloquean
+    ("debe aplicar productos"); el resto (contado/NC/servicio/delivery) pasa
+    con sus lineas normales.
+    """
+    from qp_supplier_front.infrastructure.adapters import (
+        receipt_consumption_adapter,
+    )
+    from qp_supplier_front.uses_cases.documenteme.approve import (
+        _is_pure_credit,
+        get_registrable_blockers,
+    )
+
+    def allocation_fn(docs):
+        valid = []
+        errors = []
+        allocation = {}
+        for doc in (docs or []):
+            blocker = get_registrable_blockers(doc)
+            if blocker:
+                errors.append({
+                    "name": doc.get("name"),
+                    "nvfac_nume": doc.get("nvfac_nume"),
+                    "error": blocker,
+                })
+                continue
+            if is_home_delivery_fn is not None and is_home_delivery_fn(doc):
+                valid.append(doc)
+                continue
+            segments = receipt_consumption_adapter.allocation_for_invoice(
+                doc, frappe_module=frappe)
+            if segments:
+                allocation[doc.get("name")] = segments
+                valid.append(doc)
+                continue
+            if _is_pure_credit(doc, is_service_supplier_fn):
+                errors.append({
+                    "name": doc.get("name"),
+                    "nvfac_nume": doc.get("nvfac_nume"),
+                    "error": MUST_APPLY_PRODUCTS_WARNING.format(
+                        _first_purchase_order(doc)),
+                })
+                continue
+            valid.append(doc)
+        return valid, errors, allocation
+
+    return allocation_fn
+
+
+def _first_purchase_order(doc):
+    orders = parse_purchase_orders((doc or {}).get("nvfac_orde"))
+    return orders[0] if orders else ((doc or {}).get("nvfac_orde") or "")
+
+
+def _product_selection_violations(docs, is_service_supplier_fn=None,
+                                  is_home_delivery_fn=None):
+    """Pre-validacion en modo producto: la factura de credito debe tener
+    reservas manuales (productos aplicados). Contado/NC/servicio/delivery no
+    requieren seleccion."""
+    from qp_supplier_front.infrastructure.adapters import (
+        receipt_consumption_adapter,
+    )
+    from qp_supplier_front.uses_cases.documenteme.approve import (
+        _is_pure_credit,
+        _selection_floor_violation,
+        get_registrable_blockers,
+    )
+    from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
+        DEFAULT_EPSILON,
+    )
+
+    violations = []
+    for doc in (docs or []):
+        if is_home_delivery_fn is not None and is_home_delivery_fn(doc):
+            continue
+        if not _is_pure_credit(doc, is_service_supplier_fn):
+            continue
+        if get_registrable_blockers(doc):
+            continue
+        if not doc.get("nvfac_orde"):
+            continue
+        reserved = receipt_consumption_adapter.list_for_invoice(
+            doc.get("name"), frappe_module=frappe)
+        if not reserved:
+            violations.append({
+                "nvfac_nume": doc.get("nvfac_nume"),
+                "violations": [
+                    MUST_APPLY_PRODUCTS_WARNING.format(
+                        _first_purchase_order(doc))
+                ],
+                "blocking": True,
+            })
+            continue
+        # Diferencia de montos: lo aplicado (cantidad x precio) contra el
+        # subtotal de la factura (advertencia forceable, igual que el banco
+        # por monto).
+        selected_total = receipt_consumption_adapter.consumed_amount(
+            doc.get("name"), frappe_module=frappe)
+        violation = _selection_floor_violation(
+            doc.get("nvfac_nume"),
+            doc.get("nvfac_stot") or 0,
+            selected_total,
+            DEFAULT_EPSILON,
+        )
+        if violation:
+            violations.append(violation)
+    return violations
+
+
 def approve_documents_core(doc_names, send_request_fn=None, force=False,
                            selected_receipts=None, backend="BC"):
     components = runtime.resolve()
@@ -2037,6 +2157,17 @@ def approve_documents_core(doc_names, send_request_fn=None, force=False,
             resolve_supplier_rule_fn=resolve_supplier_rule_fn,
             is_home_delivery_fn=(
                 None if backend == "GP" else is_delivery_order
+            ),
+        )
+    elif _product_bank_selected(data):
+        # Modo Por Producto: la aprobacion manual envia las reservas aplicadas
+        # por el usuario (no re-asigna como el banco por monto).
+        allocation_fn = make_manual_product_allocation(
+            backend,
+            is_service_supplier_fn=is_service_supplier_fn,
+            is_home_delivery_fn=(
+                None if backend == "GP"
+                else make_delivery_order_predicate(data)
             ),
         )
     if allocation_fn is not None:
@@ -2201,17 +2332,27 @@ def collect_document_violations(doc_names, backend="BC"):
         if entry.get("blocking"):
             existing["blocking"] = True
 
-    selection_violations = collect_selection_violations(
-        docs,
-        po_exists_fn,
-        receipt_bank_fn,
-        lambda purchase_order: _active_invoice_count(purchase_order, data),
-        is_service_supplier_fn=is_service_supplier_fn,
-        po_supplier_match_fn=po_supplier_match_fn,
-        is_home_delivery_fn=is_home_delivery_fn,
-    )
-    for entry in selection_violations:
-        _merge(entry)
+    if _product_bank_selected(data):
+        # Banco por producto: la seleccion manual son las reservas por linea,
+        # no las recepciones completas (banco por monto).
+        for entry in _product_selection_violations(
+            docs,
+            is_service_supplier_fn=is_service_supplier_fn,
+            is_home_delivery_fn=is_home_delivery_fn,
+        ):
+            _merge(entry)
+    else:
+        selection_violations = collect_selection_violations(
+            docs,
+            po_exists_fn,
+            receipt_bank_fn,
+            lambda purchase_order: _active_invoice_count(purchase_order, data),
+            is_service_supplier_fn=is_service_supplier_fn,
+            po_supplier_match_fn=po_supplier_match_fn,
+            is_home_delivery_fn=is_home_delivery_fn,
+        )
+        for entry in selection_violations:
+            _merge(entry)
 
     # Una factura "Sin OC" (SO) puede rechazarse pero nunca aprobarse sin OC:
     # se reporta como bloqueo duro para que el front no intente la aprobacion
@@ -2399,7 +2540,13 @@ def run_approve(doc_names_raw, send_request_fn=None, force=False, backend="BC"):
         response(403, "No tiene permisos para aprobar facturas")
         return
 
-    selected_receipts = _build_manual_receipt_selection(doc_names, backend=backend)
+    if _product_bank_selected(None):
+        # En modo Por Producto la seleccion ya esta en las reservas por linea;
+        # no se reclaman recepciones completas (banco por monto).
+        selected_receipts = {}
+    else:
+        selected_receipts = _build_manual_receipt_selection(
+            doc_names, backend=backend)
 
     result = approve_documents_core(
         doc_names,

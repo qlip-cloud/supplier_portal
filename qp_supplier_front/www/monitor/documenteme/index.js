@@ -211,11 +211,11 @@ $(document).ready(function () {
                 if (!items || items.length === 0) {
                     return "";
                 }
-                var html = "<strong>Tipo de env&iacute;o a GP:</strong><ul>";
+                var html = "<strong>Tipo de env&iacute;o:</strong><ul>";
                 items.forEach(function (item) {
                     var tipo = item.label
-                        ? "Tipo de env&iacute;o <strong>" + escapeHtml(item.label) + "</strong>"
-                        : "Tipo de env&iacute;o <strong>no determinado</strong>";
+                        ? "<strong>" + escapeHtml(item.label) + "</strong>"
+                        : "<strong>no determinado</strong>";
                     var error = item.error
                         ? " <em>(" + escapeHtml(item.error) + ")</em>"
                         : "";
@@ -1602,6 +1602,12 @@ $(document).ready(function () {
         excede: "#dc3545"
     };
 
+    // Hay filas ya aplicadas a la factura (aunque ahora esten desmarcadas):
+    // permite "Aplicar" con seleccion vacia para liberarlas.
+    function bankHasClaimed($bank) {
+        return $bank.find("[data-claimed='1']").length > 0;
+    }
+
     function renderReceiptBank($bank) {
         if ($bank.length === 0) {
             return;
@@ -1618,7 +1624,7 @@ $(document).ready(function () {
 
         $bank.find(".receipt-apply").prop(
             "disabled",
-            state.count === 0
+            state.count === 0 && !bankHasClaimed($bank)
         );
 
         if (isProduct) {
@@ -1672,7 +1678,29 @@ $(document).ready(function () {
         renderReceiptBankFor(this);
     });
 
-    $(document).on("change", ".product-select, .product-qty", function () {
+    // Al marcar un producto, la cantidad se autocompleta con la cantidad de la
+    // recepcion; si supera lo disponible se usa el maximo disponible.
+    function autofillProductQty($chk) {
+        var $row = $chk.closest(".product-row");
+        var $qty = $row.find(".product-qty");
+        var max = parseFloat($qty.attr("data-max")) || 0;
+        var received = parseFloat($row.attr("data-received")) || 0;
+        var value = received;
+        if (max > 0 && value > max) {
+            value = max;
+        }
+        $qty.val(value);
+    }
+
+    $(document).on("change", ".product-select", function () {
+        var $chk = $(this);
+        if ($chk.prop("checked")) {
+            autofillProductQty($chk);
+        }
+        renderReceiptBankFor(this);
+    });
+
+    $(document).on("change", ".product-qty", function () {
         renderReceiptBankFor(this);
     });
 
@@ -1683,6 +1711,7 @@ $(document).ready(function () {
         var isProduct = $bank.attr("data-mode") === "product";
         var payload = { doc_name: docName };
         var countLabel;
+        var releaseAll = false;
 
         if (isProduct) {
             var selections = [];
@@ -1701,30 +1730,50 @@ $(document).ready(function () {
                 }
                 selections.push({ receipt_item: $chk.val(), qty: qty });
             });
-            if (invalid || selections.length === 0) {
+            if (invalid) {
                 frappe.msgprint(
                     "Revise las cantidades: deben ser mayores a 0 y no exceder "
                     + "lo disponible por producto."
                 );
                 return;
             }
-            payload.selections = JSON.stringify(selections);
-            countLabel = selections.length + " producto(s)";
+            if (selections.length === 0) {
+                if (!bankHasClaimed($bank)) {
+                    frappe.msgprint("Seleccione al menos un producto para aplicar.");
+                    return;
+                }
+                releaseAll = true;
+                payload.selections = JSON.stringify([]);
+            } else {
+                payload.selections = JSON.stringify(selections);
+                countLabel = selections.length + " producto(s)";
+            }
         } else {
             var receiptNames = [];
             $bank.find(".receipt-select:checked").each(function () {
                 receiptNames.push($(this).val());
             });
             if (receiptNames.length === 0) {
-                frappe.msgprint("Seleccione al menos un recibo para aplicar.");
-                return;
+                if (!bankHasClaimed($bank)) {
+                    frappe.msgprint("Seleccione al menos un recibo para aplicar.");
+                    return;
+                }
+                releaseAll = true;
+                payload.receipt_names = JSON.stringify([]);
+            } else {
+                payload.receipt_names = JSON.stringify(receiptNames);
+                countLabel = receiptNames.length + " recibo(s)";
             }
-            payload.receipt_names = JSON.stringify(receiptNames);
-            countLabel = receiptNames.length + " recibo(s)";
         }
 
         var msg;
-        if (state.classification === "completo") {
+        if (releaseAll) {
+            msg = isProduct
+                ? "Se liberar\u00e1n los productos aplicados a la factura. " +
+                    "\u00bfDesea continuar?"
+                : "Se liberar\u00e1n los recibos aplicados a la factura. " +
+                    "\u00bfDesea continuar?";
+        } else if (state.classification === "completo") {
             msg = "Al confirmar se aplicar\u00e1n " + countLabel +
                 " a la factura. \u00bfDesea continuar?";
         } else if (state.classification === "excede") {

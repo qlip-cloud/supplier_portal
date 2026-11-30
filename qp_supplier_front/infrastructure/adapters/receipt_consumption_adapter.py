@@ -211,6 +211,41 @@ def list_for_invoice(invoice_doc, frappe_module=None):
     return get_consumptions(invoice_doc=invoice_doc, frappe_module=frappe_module)
 
 
+def allocation_for_invoice(doc, frappe_module=None):
+    """Tramos de asignacion (banco por producto) desde las reservas de la factura.
+
+    Traduce las lineas de consumo activas (`Reservado`/`Consumido`) de la
+    factura a la forma que consume el payload (`get_lines_for_product_allocation`)
+    y el calculo de superaprobacion (`amount`). Se usa cuando la seleccion fue
+    manual: se envia exactamente lo que el usuario aplico.
+    """
+    frappe = _frappe(frappe_module)
+    rows = get_consumptions(
+        invoice_doc=doc.get("name"), frappe_module=frappe)
+    if not rows:
+        return []
+
+    lines = get_receipt_lines(doc.get("nvfac_orde"), frappe_module=frappe)
+    lines_by_item = {line.get("receipt_item"): line for line in lines}
+    allocation = []
+    for row in rows:
+        line = lines_by_item.get(row.get("receipt_item")) or {}
+        qty = row.get("qty")
+        rate = row.get("unit_price") or line.get("rate") or 0
+        allocation.append({
+            "receipt": line.get("receipt") or row.get("purchase_receipt") or "",
+            "oc": line.get("oc") or "",
+            "receipt_item": row.get("receipt_item"),
+            "item_code": row.get("item_code") or line.get("item_code") or "",
+            "qty": qty,
+            "rate": rate,
+            "amount": float(qty or 0) * float(rate or 0),
+            "idx": line.get("idx") or 0,
+            "uom": line.get("uom") or "",
+        })
+    return allocation
+
+
 def consumed_amount(invoice_doc, frappe_module=None):
     """Monto asignado (cantidad x precio) de los consumos activos."""
     total = 0.0

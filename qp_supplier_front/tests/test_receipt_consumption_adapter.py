@@ -136,5 +136,27 @@ class ReserveLinesTest(unittest.TestCase):
         self.assertEqual(frappe.inserted, [])
 
 
+class AllocationForInvoiceTest(unittest.TestCase):
+
+    def test_tramos_desde_reservas(self):
+        frappe = _frappe(consumptions=[
+            {"receipt_item": "R1", "qty": 40, "unit_price": 10,
+             "status": "Reservado", "invoice_doc": "DOC-1",
+             "item_code": "ITEM-A", "purchase_receipt": "REC-1"},
+        ])
+        rows = adapter.allocation_for_invoice(DOC, frappe_module=frappe)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["receipt"], "REC-1")
+        self.assertEqual(rows[0]["oc"], "OC1")
+        self.assertEqual(rows[0]["qty"], 40)
+        self.assertEqual(rows[0]["rate"], 10)
+        self.assertEqual(rows[0]["amount"], 400)
+        self.assertEqual(rows[0]["idx"], 1)
+
+    def test_sin_reservas_vacio(self):
+        self.assertEqual(
+            adapter.allocation_for_invoice(DOC, frappe_module=_frappe()), [])
+
+
 if __name__ == "__main__":
     unittest.main()

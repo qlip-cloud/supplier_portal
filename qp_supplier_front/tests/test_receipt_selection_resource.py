@@ -239,5 +239,32 @@ class TestApplyRelease(_Base):
         self.assertEqual(claim_calls, [])
 
 
+class TestApplyProductsRelease(_Base):
+    """Modo Por Producto: seleccion vacia libera las reservas aplicadas."""
+
+    def test_seleccion_vacia_libera(self):
+        adapter = MagicMock()
+        adapter.list_for_invoice.return_value = [{"name": "C1"}]
+        frappe_mock = self._setup(bank=[])
+        with patch.object(infra, "_product_bank_selected", lambda data: True), \
+                patch.object(infra, "receipt_consumption_adapter", adapter):
+            infra.apply("DOC1", selections="[]")
+        message = self._message(frappe_mock)
+        self.assertEqual(message["status"], 200)
+        self.assertIn("liberaron", message["msg"])
+        adapter.release_lines.assert_called_once()
+
+    def test_seleccion_vacia_sin_reservas_400(self):
+        adapter = MagicMock()
+        adapter.list_for_invoice.return_value = []
+        frappe_mock = self._setup(bank=[])
+        with patch.object(infra, "_product_bank_selected", lambda data: True), \
+                patch.object(infra, "receipt_consumption_adapter", adapter):
+            infra.apply("DOC1", selections="[]")
+        message = self._message(frappe_mock)
+        self.assertEqual(message["status"], 400)
+        adapter.release_lines.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
