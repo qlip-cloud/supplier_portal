@@ -58,6 +58,8 @@ def sync_payments(
         strategy["doctype"],
         strategy["db_fields"]["id_field"],
         candidate_ids,
+        supplier_field=strategy["db_fields"].get("supplier_field", "supplier"),
+        supplier_id=supplier_id,
     )
 
     new_payments = _filter_new(
@@ -196,10 +198,20 @@ def sync_payments_window(
 
     candidate_ids = _extract_ids(payments_data, strategy["request_key_id"])
 
+    supplier_scope = (
+        {
+            "supplier_field": strategy["db_fields"].get("supplier_field", "supplier"),
+            "supplier_id": supplier_id,
+        }
+        if scope == "supplier"
+        else {}
+    )
+
     existing_ids = existing_ids_fn(
         strategy["doctype"],
         strategy["db_fields"]["id_field"],
         candidate_ids,
+        **supplier_scope
     )
 
     new_payments = _filter_new(

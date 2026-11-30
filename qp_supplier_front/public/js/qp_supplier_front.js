@@ -58,6 +58,11 @@ $(document).ready(function () {
     let loading = false;
     let no_more = false;
     var debounceTimer;
+    // Secuencia de peticiones para descartar respuestas obsoletas
+    // (filtro/scroll solapados) que duplicaban filas en el acordeon.
+    let requestSeq = 0;
+    // Mientras el filtro espera su debounce, se bloquea la carga por scroll.
+    let filterPending = false;
     const today = new Date().toISOString().split("T")[0];
 
     if ($("#page-rfq").length) {
@@ -254,9 +259,10 @@ $(document).ready(function () {
     }
 
     function onAnyScroll(event) {
-        // Ignora eventos mientras hay una carga en curso o ya no hay datos,
-        // para no disparar el popup de "peticion en curso".
-        if (loading || no_more) {
+        // Ignora eventos mientras hay una carga en curso, ya no hay datos o
+        // el filtro esta esperando su debounce, para no disparar el popup de
+        // "peticion en curso" ni pedir la misma pagina dos veces.
+        if (loading || no_more || filterPending) {
             return;
         }
 
@@ -281,6 +287,40 @@ $(document).ready(function () {
     }
 
     bindInfiniteScroll();
+
+    // Inserta solo las filas cuya cabecera (data-row) no exista ya en el
+    // acordeon. Evita duplicados cuando llegan respuestas solapadas del
+    // filtro o del scroll; cada cabecera arrastra su fila de detalle.
+    function appendUniqueRows(accordion, html) {
+        var $rows = $("<tbody>").html(html).children("tr");
+        var skipDetail = false;
+
+        $rows.each(function () {
+            var $row = $(this);
+
+            if ($row.hasClass("card-header")) {
+                var rowId = $row.attr("data-row");
+                skipDetail = false;
+
+                if (rowId && accordion.children('tr.card-header').filter(function () {
+                    return this.getAttribute("data-row") === rowId;
+                }).length) {
+                    skipDetail = true;
+                    return;
+                }
+
+                accordion.append($row);
+                return;
+            }
+
+            if (skipDetail) {
+                skipDetail = false;
+                return;
+            }
+
+            accordion.append($row);
+        });
+    }
 
     function loadMoreInvoices(is_filter = false) {
 
@@ -309,6 +349,10 @@ $(document).ready(function () {
                 let url = `qp_supplier_front.resources.utils.pagination.render_pagination`;
                 let filters = getValidInputs();
 
+                // Identifica esta peticion; si otra la reemplaza antes de que
+                // responda, su respuesta se descarta.
+                let requestId = ++requestSeq;
+
                 let data = {
                     'page': currentPage,
                     "key": accordion.data("key"),
@@ -321,9 +365,14 @@ $(document).ready(function () {
                 }
 
                 let callresponse = (response) => {
+                    // Respuesta obsoleta: otro filtro/carga ya tomo el control.
+                    if (requestId !== requestSeq) {
+                        return;
+                    }
+
                     loading = false;
 
-                    if (!response.data || response.data.trim() === "") {
+                    if (!response || !response.data || response.data.trim() === "") {
                         // No more data to load
                         $(window).off('scroll');
                         no_more = true;
@@ -333,7 +382,7 @@ $(document).ready(function () {
                         return;
                     }
 
-                    accordion.append(response.data);
+                    appendUniqueRows(accordion, response.data);
 
                     $("#loading").hide()
 
@@ -350,6 +399,7 @@ $(document).ready(function () {
     function filter_init() {
         currentPage = -1;
         no_more = false;
+        filterPending = true;
         let accordion = $("#accordion");
 
         $(window).off('scroll');
@@ -358,6 +408,7 @@ $(document).ready(function () {
         clearTimeout(debounceTimer);
 
         debounceTimer = setTimeout(function () {
+            filterPending = false;
             $('#accordion tr:not(.selected)').remove();
 
             loadMoreInvoices(true)

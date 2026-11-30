@@ -212,13 +212,17 @@ def get_docs_new(result, request_key, request_key_id, doctype_key, doctype):
     
     requests_id = [request.get(request_key_id) for request in result[request_key]]
     
-    doctypes_id = frappe.get_list(doctype, filters = {doctype_key: ["in", requests_id]}, pluck = doctype_key)
+    docs_synced = frappe.get_list(doctype, filters = {doctype_key: ["in", requests_id]}, fields = [doctype_key, "supplier"])
+    
+    synced_keys = set((doc.get(doctype_key), doc.get("supplier")) for doc in docs_synced)
             
     docs_new = []
     
     for request_id in result[request_key]:
         
-        if request_id.get(request_key_id) not in doctypes_id:
+        request_key_pair = (request_id.get(request_key_id), request_id.get("vendor"))
+        
+        if request_key_pair not in synced_keys:
             
             docs_new.append(request_id)
             

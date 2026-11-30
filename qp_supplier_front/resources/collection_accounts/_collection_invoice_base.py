@@ -25,7 +25,7 @@ from qp_supplier_front.resources.collection_accounts._notifications import (
     resolve_open_notifications,
 )
 from qp_supplier_front.resources.response import handler as response
-from qp_supplier_front.services.role_resolver import get_active_role
+from qp_supplier_front.services.role_resolver import has_allowed_role
 from qp_supplier_front.services.user_display import resolve_user_display_name
 from qp_supplier_front.uses_cases.collection_invoices import mapping
 from qp_supplier_front.uses_cases.collection_invoices.approve import (
@@ -46,8 +46,7 @@ DEFINITIVE_VIEW_STATES = ("BCC", "PA", "PR", "A", "R")
 
 
 def _has_permission(user_roles):
-    active = get_active_role(user_roles)
-    return active in ALLOWED_ROLES
+    return has_allowed_role(user_roles, ALLOWED_ROLES)
 
 
 def _make_now():

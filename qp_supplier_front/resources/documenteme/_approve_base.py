@@ -26,7 +26,7 @@ from qp_supplier_front.resources.documenteme.auto_reject import (
     resolve_rule as _resolve_rule,
 )
 from qp_supplier_front.resources.response import handler as response
-from qp_supplier_front.services.role_resolver import get_active_role
+from qp_supplier_front.services.role_resolver import has_allowed_role
 from qp_supplier_front.uses_cases.documenteme.approve import (
     ANALYSIS_STATES,
     GP_TIPO_ENVIO,
@@ -72,8 +72,7 @@ ALLOWED_ROLES = {"Administrador Documenteme", "Administrador Sede Documenteme"}
 
 
 def _has_permission(user_roles):
-    active = get_active_role(user_roles)
-    return active in ALLOWED_ROLES
+    return has_allowed_role(user_roles, ALLOWED_ROLES)
 
 
 def _session_user():

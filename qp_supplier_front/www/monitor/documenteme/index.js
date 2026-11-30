@@ -396,10 +396,14 @@ $(document).ready(function () {
         event.stopPropagation();
         var name = $(this).data("name");
         var nvfacNume = $(this).data("nvfac-nume");
+        var locked = String($(this).data("locked")) === "1";
         petition_get_data({ doc_name: name }, URL_ATTACHMENT_STATUS, function (response) {
             if (response && response.status === 200 && response.data) {
                 if (response.data.has_downloadable) {
                     openInvoiceDownload(name, nvfacNume);
+                } else if (locked) {
+                    frappe.msgprint(
+                        "La factura está cerrada y no admite adjuntos");
                 } else {
                     openUploadAttachmentModal(
                         name, nvfacNume, response.data.attachments || []);
@@ -520,6 +524,7 @@ $(document).ready(function () {
         "PR": "En proceso de rechazo",
         "PSA": "Por Autorización",
         "SR": "Sin referencia",
+        "FE": "Cerrada",
         "T": ""
     };
 
@@ -633,6 +638,17 @@ $(document).ready(function () {
         };
         var color = meta.color || "#6c757d";
         var isComment = entry.type === "comentario";
+        var isAutomatic = entry.origin === "automatic";
+        var isManual = entry.origin === "manual";
+        var title = meta.title || "Historial";
+        // Las asignaciones y los cambios de estado se muestran segun su
+        // origen: el flujo automatico no debe aparecer como una accion
+        // manual del usuario que disparo el "Actualizar".
+        if (entry.type === "asignacion_usuario" || entry.type === "asignacion") {
+            title = isAutomatic ? "Asignaci\u00f3n autom\u00e1tica" : "Asignaci\u00f3n manual";
+        } else if (entry.type === "estado") {
+            title = isAutomatic ? "Cambio de estado autom\u00e1tico" : (isManual ? "Cambio de estado manual" : "Cambio de estado");
+        }
         var message = entry.message || "";
         if (entry.type === "estado") {
             message = "Cambio de estado: " + escapeHtml(timelineStateLabel(entry.old_state)) +
@@ -645,7 +661,13 @@ $(document).ready(function () {
         // demas entradas (creacion/estado).
         var titleLine = isComment
             ? escapeHtml(entry.entry_by || "") + " &middot; " + formatTimelineDate(entry.entry_date)
-            : escapeHtml(meta.title || "");
+            : escapeHtml(title);
+        var originBadge = "";
+        if (!isComment && (isAutomatic || isManual)) {
+            originBadge = "<span style=\"display:inline-block;margin-left:6px;padding:1px 6px;border-radius:8px;font-size:10px;font-weight:normal;color:#fff;background-color:" +
+                (isAutomatic ? "#6c757d" : "#004D90") + "\">" +
+                (isAutomatic ? "Autom\u00e1tico" : "Manual") + "</span>";
+        }
         // Check "Enviar a BC" (solo comentarios y solo si la factura aun puede
         // enviarse a BC). Marca el comentario que viajara en el payload BC.
         var bcCheck = "";
@@ -668,7 +690,7 @@ $(document).ready(function () {
             "<span class=\"material-symbols-outlined\" style=\"color:" + color + "\">" + meta.icon + "</span>" +
             "</span>" +
             "<div style=\"font-size:13px\">" +
-            "<div style=\"color:#333;font-weight:bold;font-size:12px;margin-bottom:2px\">" + titleLine + bcCheck + "</div>" +
+            "<div style=\"color:#333;font-weight:bold;font-size:12px;margin-bottom:2px\">" + titleLine + originBadge + bcCheck + "</div>" +
             "<div style=\"color:#444;white-space:pre-wrap;word-break:break-word\">" + message + "</div>" +
             attachControls +
             footer +
@@ -1106,6 +1128,105 @@ $(document).ready(function () {
             doc_names: JSON.stringify(doc_names),
             motive: motive,
             is_invoice_error: JSON.stringify(is_invoice_error)
+        }, url, callresponse);
+    });
+
+    // =====================================================================
+    // Cierre / reapertura externa (FE) — solo administradores
+    // =====================================================================
+    function syncExternalConfirmState() {
+        var mode = $("#external_status_mode").val();
+        var motive = $("#external_status_motive").val().trim();
+        var ok = motive !== "";
+        if (mode === "close") {
+            ok = ok && $("#external_status_confirm").is(":checked");
+        }
+        $("#confirm-external-status").prop("disabled", !ok);
+    }
+
+    $("#external_status_motive").on("input", syncExternalConfirmState);
+    $("#external_status_confirm").on("change", syncExternalConfirmState);
+
+    $(document).on("click", ".btn-control-external-close", function (event) {
+        event.stopPropagation();
+        var $btn = $(this);
+        $("#external_status_mode").val("close");
+        $("#external_status_doc").val($btn.data("name"));
+        $("#external_status_label").text("Cerrar factura");
+        $("#confirm-external-status").text("Cerrar");
+        $("#external-close-info").show();
+        $("#external-reopen-info").hide();
+        $("#external-close-confirm-group").show();
+        $("#external_status_confirm").prop("checked", false);
+        $("#external_status_motive").val("");
+        $("#external-close-invoice").text($btn.data("invoice") || "-");
+        var supplier = $btn.data("supplier");
+        $("#external-close-supplier").text(supplier ? " \u2014 " + supplier : "");
+        var total = $btn.data("total");
+        $("#external-close-total").text(total ? fmtMoney(total) : "-");
+        $("#confirm-external-status").prop("disabled", true);
+        $("#external_status_modal").modal("show");
+    });
+
+    $(document).on("click", ".btn-control-external-status", function (event) {
+        event.stopPropagation();
+        var $btn = $(this);
+        $("#external_status_mode").val("reopen");
+        $("#external_status_doc").val($btn.data("name"));
+        $("#external_status_label").text("Factura cerrada");
+        $("#confirm-external-status").text("Reabrir");
+        $("#external-close-info").hide();
+        $("#external-reopen-info").show();
+        $("#external-close-confirm-group").hide();
+        $("#external_status_confirm").prop("checked", false);
+        $("#external_status_motive").val("");
+        $("#external-reopen-invoice").text($btn.data("invoice") || "-");
+        $("#external-reopen-by").text($btn.data("by") || "-");
+        $("#external-reopen-at").text(
+            formatTimelineDate($btn.data("at")) || "-");
+        $("#external-reopen-prev").text(
+            timelineStateLabel($btn.data("prev")) || "-");
+        $("#external-reopen-reason").text($btn.data("reason") || "-");
+        $("#confirm-external-status").prop("disabled", true);
+        $("#external_status_modal").modal("show");
+    });
+
+    $("#confirm-external-status").on("click", function () {
+        var mode = $("#external_status_mode").val();
+        var docName = $("#external_status_doc").val();
+        var motive = $("#external_status_motive").val().trim();
+        if (!docName || !motive) {
+            return;
+        }
+
+        $("#confirm-external-status").prop("disabled", true);
+        $("#external_status_modal").modal("hide");
+
+        var overlayEl = document.getElementById("overlay");
+        var savedOnClick = overlayEl ? overlayEl.onclick : null;
+        if (overlayEl) {
+            overlayEl.onclick = null;
+            overlayEl.style.display = "block";
+        }
+
+        var url = mode === "close"
+            ? "qp_supplier_front.resources.documenteme.finalize_external.finalize_external"
+            : "qp_supplier_front.resources.documenteme.finalize_external.reopen_external";
+
+        callresponse = (response) => {
+            if (overlayEl) {
+                overlayEl.onclick = savedOnClick;
+                overlayEl.style.display = "none";
+            }
+            frappe.msgprint(response.msg);
+            if (response.status === 200) {
+                refreshInvoiceRow(docName);
+            }
+        };
+
+        petition_get_data({
+            doc_name: docName,
+            motive: motive
         }, url, callresponse);
     });
 
@@ -1631,10 +1752,22 @@ $(document).ready(function () {
                         overlayEl.onclick = savedOnClick;
                         overlayEl.style.display = "none";
                     }
-                    frappe.msgprint(response.msg);
+                    // El aviso de exito va como alerta flotante (sin modal ni
+                    // backdrop): un msgprint abierto junto al modal de detalle
+                    // dejaba su backdrop por debajo y el modal se seguia viendo.
                     if (response.status === 200) {
+                        $("#invoice_detail_modal").modal("hide");
+                        // Vacia el modal antes de refrescar para no duplicar ids
+                        // (receipt-products-*) si la fila vuelve a mostrar el banco.
+                        $("#invoice-detail-body").empty();
                         refreshInvoiceRow(docName);
+                        frappe.show_alert({
+                            message: response.msg,
+                            indicator: "green"
+                        }, 7);
+                        return;
                     }
+                    frappe.msgprint(response.msg);
                 }
             );
         }, function () {
@@ -1804,6 +1937,7 @@ $(document).ready(function () {
     // =====================================================================
     var refPoDocName = null;
     var refPoSelected = {};
+    var refPoPreselected = false;
     window.__refPoOrders = [];
 
     function refreshRefPoCount() {
@@ -1827,6 +1961,18 @@ $(document).ready(function () {
             $(this).find(".ref-po-check").prop("checked", selected);
         });
         refreshRefPoCount();
+    }
+
+    // Preselecciona las OC que la factura ya tiene agregadas manualmente para
+    // que al reabrir el modal se sumen nuevas ordenes sin reemplazar las
+    // existentes. Solo corre una vez por apertura: respeta lo que el usuario
+    // destilda al cambiar los filtros.
+    function preselectRefPo(orders) {
+        (orders || []).forEach(function (name) {
+            if (name) {
+                refPoSelected[name] = true;
+            }
+        });
     }
 
     function renderRefPoDeclared(orders) {
@@ -1922,6 +2068,10 @@ $(document).ready(function () {
                 }
                 var data = response.data || {};
                 window.__refPoOrders = data.orders || [];
+                if (!refPoPreselected) {
+                    preselectRefPo(data.manual_purchase_orders || []);
+                    refPoPreselected = true;
+                }
                 renderRefPoDeclared(data.declared_purchase_orders || []);
                 renderRefPoCandidates(window.__refPoOrders);
             }
@@ -2022,6 +2172,7 @@ $(document).ready(function () {
         event.stopPropagation();
         refPoDocName = $(this).data("name");
         refPoSelected = {};
+        refPoPreselected = false;
         $("#reference-po-start").val("");
         $("#reference-po-end").val("");
         $("#reference-po-search").val("");
@@ -2048,6 +2199,84 @@ $(document).ready(function () {
 
     $("#reference-po-assign").on("click", function () {
         submitRefPoAssign(false);
+    });
+
+    // =====================================================================
+    // Detalle completo (muchas OC / recepciones) en modal con pestanas.
+    // La fila muestra solo un resumen y este modal trae el detalle completo
+    // con el banco de recepciones seleccionable.
+    // =====================================================================
+    var invoiceDetailTab = "orders";
+
+    function switchInvoiceDetailTab(tab) {
+        invoiceDetailTab = tab === "receipts" ? "receipts" : "orders";
+        $(".invoice-detail-tab").removeClass("active").each(function () {
+            if ($(this).attr("data-tab") === invoiceDetailTab) {
+                $(this).addClass("active");
+            }
+        });
+        $(".invoice-detail-pane").each(function () {
+            $(this).toggle($(this).attr("data-pane") === invoiceDetailTab);
+        });
+        filterInvoiceDetailPane();
+    }
+
+    function filterInvoiceDetailPane() {
+        var query = String($("#invoice-detail-search").val() || "").trim().toLowerCase();
+        var $pane = $('.invoice-detail-pane[data-pane="' + invoiceDetailTab + '"]');
+        $pane.find(".oc-products-group, .receipt-item").each(function () {
+            var haystack = String($(this).attr("data-search") || "");
+            $(this).toggle(!query || haystack.indexOf(query) !== -1);
+        });
+    }
+
+    function loadInvoiceDetail(docName, tab, invoiceNumber) {
+        $("#invoice-detail-body").html(
+            '<div style="color:#8a9099;font-size:13px;text-align:center;padding:24px">Cargando...</div>'
+        );
+        $("#invoice-detail-subtitle").text(
+            invoiceNumber ? ("Factura " + invoiceNumber) : ""
+        );
+        $("#invoice-detail-search").val("");
+        switchInvoiceDetailTab(tab);
+        $("#invoice_detail_modal").modal("show");
+
+        petition_get_data({ doc_name: docName, tab: tab || "orders" },
+            "qp_supplier_front.resources.documenteme.invoice_detail.get_detail",
+            function (response) {
+                if (!response || response.status !== 200 || !response.data) {
+                    $("#invoice-detail-body").html(
+                        '<div style="color:#dc3545;font-size:13px;text-align:center;padding:24px">' +
+                        escapeHtml((response && response.msg) || "No se pudo cargar el detalle") +
+                        '</div>'
+                    );
+                    return;
+                }
+                $("#invoice-detail-body").html(response.data);
+                switchInvoiceDetailTab(tab);
+                initReceiptBanks();
+            }
+        );
+    }
+
+    $(document).on("click", ".btn-invoice-detail", function (event) {
+        event.stopPropagation();
+        loadInvoiceDetail(
+            $(this).attr("data-name"),
+            $(this).attr("data-tab"),
+            $(this).attr("data-invoice")
+        );
+    });
+
+    $(document).on("click", ".invoice-detail-tab", function (event) {
+        event.preventDefault();
+        switchInvoiceDetailTab($(this).attr("data-tab"));
+    });
+
+    $(document).on("input", "#invoice-detail-search", filterInvoiceDetailPane);
+
+    $(document).on("hidden.bs.modal", "#invoice_detail_modal", function () {
+        $("#invoice-detail-body").empty();
     });
 
     // =====================================================================
