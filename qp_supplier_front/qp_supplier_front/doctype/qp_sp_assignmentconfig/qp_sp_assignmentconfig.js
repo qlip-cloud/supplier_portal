@@ -7,9 +7,15 @@ frappe.ui.form.on('qp_SP_AssignmentConfig', {
 			method: 'qp_supplier_front.qp_supplier_front.doctype.qp_sp_assignmentconfig.qp_sp_assignmentconfig.get_assignment_config_options',
 			callback: function(response) {
 				var options = response.message || {};
-				var sedes = (options.sedes || []).map(function(s) {
-					return {value: s.value, label: s.label};
-				});
+				// "No aplica" = sin sede / cualquier sede. Se guarda como vacio,
+				// que es el criterio que ya usan las reglas de asignacion
+				// (catch-all de contado/credito sin OC y, para OC no
+				// inventariable, "cualquier sede").
+				var sedes = [{value: '', label: __('No aplica')}].concat(
+					(options.sedes || []).map(function(s) {
+						return {value: s.value, label: s.label};
+					})
+				);
 				frm.set_df_property('headquarter', 'options', sedes);
 				frm.set_df_property('oc_type', 'options', options.oc_types || []);
 				frm.refresh_fields();
