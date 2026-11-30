@@ -72,6 +72,8 @@ def sync_orders_window(
         strategy["doctype"],
         strategy["db_fields"]["id_field"],
         candidate_ids,
+        supplier_field=strategy["db_fields"].get("supplier_field", "supplier"),
+        supplier_id=supplier_id,
     )
     new_orders = _filter_new(orders_data, existing_ids, strategy["request_key_id"])
 
