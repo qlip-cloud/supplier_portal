@@ -62,7 +62,7 @@
                             <td style="text-align:right !important">{{ frappe.utils.fmt_money(p.valor_unitario, currency="COP") }}</td>
                             <td>
                                 <input type="number" class="product-qty" min="0" step="any"
-                                    style="width:90px" value="{{ p.claimed_qty or 0 }}"
+                                    style="width:90px" value="{{ p.claimed_by_me_qty or 0 }}"
                                     data-max="{{ p.max_qty or 0 }}" {% if not p.selectable %}disabled{% endif %}>
                             </td>
                         </tr>

@@ -47,6 +47,7 @@ class BuildReceiptProductsTest(unittest.TestCase):
         row = products[0]
         self.assertEqual(row["receipt_item"], "R1")
         self.assertEqual(row["claimed_qty"], 50.0)
+        self.assertEqual(row["claimed_by_me_qty"], 30.0)
         self.assertTrue(row["claimed_by_me"])
         self.assertEqual(row["available_qty"], 50.0)
         self.assertEqual(row["max_qty"], 80.0)

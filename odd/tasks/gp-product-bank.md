@@ -40,6 +40,7 @@ S7. Consumo por línea de recepción y payload con cantidad de la factura y refe
 - T9 — Superaprobación por líneas asignadas. Route: inline. Status: done. Commit: eab6dd9.
 - T10 — Simulación/memoria + seeds. Route: inline. Status: pending. Product mode is disabled in simulation (falls back to receipt bank) via `_product_bank_selected`.
 - T11 — Suite, docs y rollout. Route: inline. Status: pending (docs update requires user confirmation per AGENTS).
+- T12 — Vista definitiva fiel al consumo por línea (recibos compartidos / producto en varios recibos): banco definitivo desde `qp_SP_ReceiptLineConsumption`, monto por factura, `claimed_by_me_qty` en el input y read-only; se omite la promoción a `V` por monto en modo producto. Route: inline. Status: done (tests: 41 + 3 passed). Caso real: `SETT0501461`.
 
 ## Known limitations / follow-ups
 
@@ -60,3 +61,5 @@ L4 (BC futuro): "si un cliente se sincroniza con bc y si usa la homologacion q p
 L5 (block): "si esta activo la homologacion se bloquearia con alerta".
 
 L6 (arranque): "antes de arrancar actualiza develop-notested con los cambios de develop-documenteme y realiza la tarea en la rama develop-notested".
+
+L7 (fix vista definitiva, alpla.qa): "la factura SETT0501461 fue aprobada esta tenia orden y recibo, pero al pasar a creada en gp no le aparece los recibos" + "q pasa si solo tomaste 1 producto en varios recibos". Causa: la vista definitiva leia `Purchase Receipt.qp_invoice`; el banco por producto vincula por `qp_SP_ReceiptLineConsumption.invoice_doc`. Corregido T12. Evidencia en QA: `EA2026-003618` compartido por SETT0501460/1461 (100 c/u) ahora muestra 100 por factura (agregado 200), monto 1.776.900 (no 6.692.250) y read-only.

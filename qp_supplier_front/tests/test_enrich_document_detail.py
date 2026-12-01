@@ -12,6 +12,9 @@ import unittest
 from datetime import datetime
 from unittest.mock import patch, MagicMock
 
+from qp_supplier_front.infrastructure.adapters import (
+    receipt_consumption_adapter,
+)
 from qp_supplier_front.services.enrich_document_detail import (
     _enqueue_auto_approve,
     build_alert_tooltip,
@@ -671,6 +674,159 @@ class TestEnrichPriceMismatch(unittest.TestCase):
         }
         self._run(document, refs)
         self.assertFalse(document["detail_lines"][0].get("precio_difiere"))
+
+
+class _ProductBankFakeRefs(object):
+    """Referencias fake para la vista definitiva del banco por producto."""
+
+    def __init__(self):
+        self.rows = [
+            {"name": "REC1", "supplier_delivery_note": "RECIBO 1",
+             "posting_date": "2026-07-16", "total": 1000},
+            {"name": "REC2", "supplier_delivery_note": "RECIBO 2",
+             "posting_date": "2026-07-17", "total": 1000},
+        ]
+        self.items = [
+            {"name": "R1-X", "parent": "REC1", "item_code": "X", "uom": "UN",
+             "qty": 100, "rate": 10, "amount": 1000},
+            {"name": "R2-X", "parent": "REC2", "item_code": "X", "uom": "UN",
+             "qty": 100, "rate": 10, "amount": 1000},
+        ]
+
+    def po_exists(self, purchase_order):
+        return True
+
+    def po_items(self, purchase_order):
+        return []
+
+    def receipts_for(self, purchase_order, qp_invoice=None):
+        return list(self.rows)
+
+    def receipt_bank_for(self, purchase_order):
+        return [dict(row, qp_invoice=None) for row in self.rows]
+
+    def bank_for_invoice(self, purchase_order, invoice_number):
+        return [
+            {"name": row["name"], "amount": row["total"],
+             "date": row["posting_date"], "qp_invoice": None,
+             "claimed_by_me": False, "selectable": True}
+            for row in self.rows
+        ]
+
+    def has_claimed_receipts(self, invoice_number):
+        return False
+
+    def receipt_items_for(self, receipt_names):
+        return [item for item in self.items if item["parent"] in receipt_names]
+
+
+def _product_consumptions():
+    """Un producto (X) tomado de 2 recibos, con una linea compartida (FAC9)."""
+    return [
+        {"purchase_receipt": "REC1", "receipt_item": "R1-X", "item_code": "X",
+         "qty": 60, "unit_price": 10, "invoice_doc": "DOC1",
+         "invoice_number": "FAC1", "status": "Consumido"},
+        {"purchase_receipt": "REC2", "receipt_item": "R2-X", "item_code": "X",
+         "qty": 40, "unit_price": 10, "invoice_doc": "DOC1",
+         "invoice_number": "FAC1", "status": "Consumido"},
+        {"purchase_receipt": "REC1", "receipt_item": "R1-X", "item_code": "X",
+         "qty": 30, "unit_price": 10, "invoice_doc": "DOC9",
+         "invoice_number": "FAC9", "status": "Consumido"},
+    ]
+
+
+class TestProductBankView(unittest.TestCase):
+    """Vista por producto: el vinculo vive en los consumos por linea."""
+
+    def _run(self, document, refs, consumptions):
+        frappe_mock = MagicMock()
+        frappe_mock.get_all.return_value = []
+
+        def fake_get_consumptions(receipt_items=None, invoice_doc=None,
+                                  frappe_module=None):
+            rows = list(consumptions)
+            if invoice_doc is not None:
+                rows = [r for r in rows if r.get("invoice_doc") == invoice_doc]
+            if receipt_items is not None:
+                rows = [
+                    r for r in rows if r.get("receipt_item") in receipt_items
+                ]
+            return rows
+
+        with patch(
+            "qp_supplier_front.services.enrich_document_detail."
+            "_product_bank_enabled", return_value=True
+        ):
+            with patch.object(
+                receipt_consumption_adapter, "get_consumptions",
+                side_effect=fake_get_consumptions,
+            ):
+                with patch.dict(sys.modules, {"frappe": frappe_mock}):
+                    enrich_document_detail(document, references=refs)
+        return document
+
+    def _document(self, state):
+        return {
+            "name": "DOC1",
+            "nvfac_nume": "FAC1",
+            "nvfac_orde": "OC111",
+            "nvfac_totp": 1000,
+            "nvfac_stot": 1000,
+            "nvfac_esta": state,
+            "nvpro_ndoc": "9001",
+        }
+
+    def test_definitivo_muestra_un_producto_en_varios_recibos(self):
+        document = self._run(
+            self._document("A"), _ProductBankFakeRefs(), _product_consumptions())
+
+        self.assertEqual(document["bank_mode"], "product")
+        self.assertTrue(document["hide_unselected_recibos"])
+        self.assertEqual(document["recepciones"], ["RECIBO 1", "RECIBO 2"])
+
+        detalle = {row["name"]: row for row in document["recepciones_detalle"]}
+        self.assertEqual(set(detalle), {"REC1", "REC2"})
+        self.assertEqual(detalle["REC1"]["monto"], 600)
+        self.assertEqual(detalle["REC2"]["monto"], 400)
+        self.assertEqual(document["receipts_claimed_total"], 1000)
+
+        rec1 = detalle["REC1"]["productos"][0]
+        self.assertEqual(rec1["codigo"], "X")
+        self.assertEqual(rec1["claimed_by_me_qty"], 60)
+        self.assertEqual(rec1["claimed_qty"], 90)  # incluye FAC9
+        self.assertFalse(rec1["selectable"])
+        self.assertEqual(rec1["max_qty"], 60)
+
+        rec2 = detalle["REC2"]["productos"][0]
+        self.assertEqual(rec2["claimed_by_me_qty"], 40)
+        self.assertFalse(rec2["selectable"])
+
+    def test_no_definitivo_prellena_lo_de_esta_factura(self):
+        document = self._run(
+            self._document("E"), _ProductBankFakeRefs(), _product_consumptions())
+
+        detalle = {row["name"]: row for row in document["recepciones_detalle"]}
+        rec1 = detalle["REC1"]["productos"][0]
+        self.assertEqual(rec1["claimed_by_me_qty"], 60)
+        self.assertEqual(rec1["claimed_qty"], 90)
+        self.assertEqual(rec1["available_qty"], 10)
+        self.assertEqual(rec1["max_qty"], 70)
+        self.assertTrue(rec1["selectable"])
+
+        rec2 = detalle["REC2"]["productos"][0]
+        self.assertEqual(rec2["claimed_by_me_qty"], 40)
+        self.assertEqual(rec2["available_qty"], 60)
+
+    def test_modo_producto_no_promueve_por_monto(self):
+        refs = _ProductBankFakeRefs()
+
+        def boom(*args, **kwargs):
+            raise AssertionError(
+                "modo producto no debe consultar el banco por monto")
+
+        refs.receipt_bank_for = boom
+        document = self._run(self._document("E"), refs, [])
+        self.assertEqual(document["nvfac_esta"], "E")
 
 
 if __name__ == "__main__":

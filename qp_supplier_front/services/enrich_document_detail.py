@@ -26,6 +26,14 @@ INLINE_OC_LIMIT = 3
 INLINE_RECEIPT_LIMIT = 10
 
 
+def _num(value):
+    """Float tolerante (None, strings, decimal) para montos y cantidades."""
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _product_bank_enabled(data):
     """True si el MasterSetup configura banco por producto (modo real)."""
     if data is not None:
@@ -470,9 +478,18 @@ def _enrich_purchase_receipts(document, purchase_order_number, valid_orders=None
     )
     # Solo los recibos asignados/procesados con ESTA factura (qp_invoice ==
     # nvfac_nume); el resto de las OC que no forma parte de la factura no se
-    # muestra. Se agregan todas las OC (pool compartido).
-    receipts = _receipts_by_order(
-        refs, orders, qp_invoice=document.get("nvfac_nume"))
+    # muestra. Se agregan todas las OC (pool compartido). En banco por producto
+    # el vinculo vive en los consumos por linea, no en qp_invoice (por recibo).
+    consumptions = _product_consumptions(document, data)
+    if consumptions is not None:
+        claimed_names = _consumed_receipt_names(consumptions)
+        receipts = [
+            receipt for receipt in _receipts_by_order(refs, orders)
+            if receipt.get("name") in claimed_names
+        ]
+    else:
+        receipts = _receipts_by_order(
+            refs, orders, qp_invoice=document.get("nvfac_nume"))
 
     receipt_names = [
         receipt.get("name")
@@ -523,12 +540,85 @@ def _receipts_by_order(refs, orders, qp_invoice=None):
     return receipts
 
 
+def _product_consumptions(document, data):
+    """Consumos activos de la factura cuando el banco es por producto.
+
+    En modo producto el vinculo factura->recibo NO vive en
+    `Purchase Receipt.qp_invoice` (ese campo es del banco por monto, que
+    vincula el recibo completo): vive en
+    `qp_SP_ReceiptLineConsumption.invoice_doc`, porque una misma linea de
+    recepcion puede repartirse entre varias facturas.
+
+    Retorna None cuando no aplica (modo recepcion o simulacion) para conservar
+    el comportamiento historico.
+    """
+    if data is not None or document.get("bank_mode") != "product":
+        return None
+    from qp_supplier_front.infrastructure.adapters import (
+        receipt_consumption_adapter,
+    )
+    try:
+        return receipt_consumption_adapter.get_consumptions(
+            invoice_doc=document.get("name")) or []
+    except Exception:
+        return None
+
+
+def _consumed_receipt_names(consumptions):
+    """Nombres unicos de recibo reclamados por los consumos dados."""
+    names = []
+    for row in (consumptions or []):
+        name = row.get("purchase_receipt")
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def _consumed_amounts_by_receipt(consumptions):
+    """Monto consumido por recibo (cantidad x precio unitario del consumo)."""
+    amounts = {}
+    for row in (consumptions or []):
+        name = row.get("purchase_receipt")
+        if not name:
+            continue
+        amount = _num(row.get("qty")) * _num(row.get("unit_price"))
+        amounts[name] = amounts.get(name, 0.0) + amount
+    return amounts
+
+
+def _product_claimed_bank(refs, orders, consumptions):
+    """Banco definitivo de una factura en modo producto.
+
+    Cada fila es un recibo que tiene al menos una linea consumida por ESTA
+    factura; el monto es lo consumido por la factura en ese recibo (no el total
+    del recibo, que puede estar compartido con otras facturas).
+    """
+    names = _consumed_receipt_names(consumptions)
+    amounts = _consumed_amounts_by_receipt(consumptions)
+    by_name = {
+        row.get("name"): row for row in _receipts_by_order(refs, orders)
+    }
+    rows = []
+    for name in names:
+        receipt = by_name.get(name) or {}
+        rows.append({
+            "name": name,
+            "amount": amounts.get(name, 0.0),
+            "date": receipt.get("posting_date"),
+            "claimed_by_me": True,
+            "selectable": False,
+            "oc": receipt.get("oc") or "",
+        })
+    return rows
+
+
 def build_receipt_products(items, consumptions=None, invoice_number=None):
     """Productos de una recepcion; si hay consumos, agrega disponibilidad.
 
     `consumptions` son filas de qp_SP_ReceiptLineConsumption. `claimed_qty` es
-    lo reclamado por cualquier factura y `claimed_by_me` lo reclamado por esta
-    factura (invoice_number). `max_qty` = libre + lo mio (para re-seleccionar).
+    lo reclamado por cualquier factura, `claimed_by_me_qty` lo reclamado por
+    esta factura (invoice_number) y `claimed_by_me` indica si esta factura
+    participa de la linea. `max_qty` = libre + lo mio (para re-seleccionar).
     """
     claimed = {}
     claimed_mine = {}
@@ -538,7 +628,7 @@ def build_receipt_products(items, consumptions=None, invoice_number=None):
         key = row.get("receipt_item")
         if not key:
             continue
-        qty = float(row.get("qty") or 0)
+        qty = _num(row.get("qty"))
         claimed[key] = claimed.get(key, 0.0) + qty
         if invoice_number and row.get("invoice_number") == invoice_number:
             claimed_mine[key] = claimed_mine.get(key, 0.0) + qty
@@ -556,12 +646,13 @@ def build_receipt_products(items, consumptions=None, invoice_number=None):
             key = item.get("name")
             used = claimed.get(key, 0.0)
             mine = claimed_mine.get(key, 0.0)
-            received = float(item.get("qty") or 0)
+            received = _num(item.get("qty"))
             free = max(0.0, received - used)
             product.update({
                 "receipt_item": key,
                 "receipt": item.get("parent"),
                 "claimed_qty": used,
+                "claimed_by_me_qty": mine,
                 "claimed_by_me": mine > 0,
                 "available_qty": free,
                 "max_qty": free + mine,
@@ -596,6 +687,11 @@ def _enrich_receipt_bank(document, purchase_order_number, valid_orders=None,
     document["hide_unselected_recibos"] = definitive
 
     if definitive:
+        consumptions = _product_consumptions(document, data)
+        if consumptions is not None:
+            document["banco_recepciones"] = _product_claimed_bank(
+                refs, orders, consumptions)
+            return
         claimed = _receipts_by_order(refs, orders, qp_invoice=invoice_number)
         document["banco_recepciones"] = [
             {
@@ -675,11 +771,12 @@ def _enrich_receipts_detail(document, purchase_order_number, valid_orders=None,
         return
 
     products_by_receipt = {}
+    product_mode = document.get("bank_mode") == "product"
     if include_products:
         names = [row.get("name") for row in rows]
         items = refs.receipt_items_for(names)
         consumptions = None
-        if document.get("bank_mode") == "product" and data is None:
+        if product_mode and data is None:
             from qp_supplier_front.infrastructure.adapters import (
                 receipt_consumption_adapter,
             )
@@ -692,6 +789,14 @@ def _enrich_receipts_detail(document, purchase_order_number, valid_orders=None,
             invoice_number=document.get("nvfac_nume"),
         )
         for item, product in zip(items, products):
+            if definitive and product_mode:
+                # Vista definitiva: solo lo que esta factura consumio de cada
+                # linea y sin controles editables (el recibo puede estar
+                # compartido con otras facturas).
+                if not product.get("claimed_by_me_qty"):
+                    continue
+                product["selectable"] = False
+                product["max_qty"] = product.get("claimed_by_me_qty") or 0
             products_by_receipt.setdefault(item.get("parent"), []).append(product)
 
     detail = []
@@ -727,7 +832,16 @@ def _update_status_if_fully_paid(document, data=None, references=None,
     """Marca en "V" una factura cubierta por una combinacion exacta de
     recepciones no consumidas (banco). Lee el banco via el adaptador de
     referencias (in-memory en simulacion, frappe en real) y respeta los
-    estados definitivos/en proceso. El banco es un pool de TODAS las OC."""
+    estados definitivos/en proceso. El banco es un pool de TODAS las OC.
+
+    En banco por producto NO aplica: el vinculo factura->recibo vive en los
+    consumos por linea (una linea puede repartirse entre facturas), no en
+    `Purchase Receipt.qp_invoice`, asi que el banco por monto veria todos los
+    recibos como libres. La promocion a "V" en modo producto la hace
+    `promote_eligible_to_v` con la asignacion por producto.
+    """
+    if document.get("bank_mode") == "product":
+        return
     refs = _resolve_references(data, references)
 
     from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
