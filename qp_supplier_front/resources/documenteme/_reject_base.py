@@ -37,6 +37,14 @@ def _has_permission(user_roles):
     return has_allowed_role(user_roles, ALLOWED_ROLES)
 
 
+def _clear_assignment(doc):
+    """Limpia la asignacion al iniciar/ejecutar el rechazo (PR o R directo)."""
+    from qp_supplier_front.resources.documenteme._approve_base import (
+        clear_document_assignment,
+    )
+    clear_document_assignment(doc)
+
+
 def _make_now():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -170,6 +178,7 @@ def run_reject(doc_names_raw, motive, is_invoice_error_raw, send_request_fn):
             doc.qp_motive = motive
             doc.qp_reject_is_invoice_error = is_invoice_error
             doc.save()
+            _clear_assignment(doc)
             _release_claimed_receipts(doc)
             resolve_open_alerts(doc.name)
             direct_rejected.append(doc.name)
@@ -180,6 +189,7 @@ def run_reject(doc_names_raw, motive, is_invoice_error_raw, send_request_fn):
         doc.qp_reject_is_invoice_error = is_invoice_error
         initialize_event_schedule(doc, "R")
         doc.save()
+        _clear_assignment(doc)
         _release_claimed_receipts(doc)
         rejects.append({
             "doc": doc.name,

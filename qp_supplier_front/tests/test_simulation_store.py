@@ -150,6 +150,18 @@ class TestQueryFilters(unittest.TestCase):
                                    filters={"name": ["like", "D%"]})
         self.assertEqual(len(rows), 3)
 
+    def test_like_nombre_proveedor_case_insensitive(self):
+        # El filtro de nombre del proveedor del front envia "%texto%"; debe
+        # coincidir sin importar mayusculas (como el LIKE de MariaDB).
+        store = MemoryStore()
+        store.insert("qp_SP_DocumentDetail", {
+            "name": "P1", "nvpro_nomb": "Distribuidora Andina S.A.S"})
+        store.insert("qp_SP_DocumentDetail", {
+            "name": "P2", "nvpro_nomb": "Alimentos del Valle"})
+        rows = store.query("qp_SP_DocumentDetail",
+                           filters={"nvpro_nomb": ["like", "%andina%"]})
+        self.assertEqual([r["name"] for r in rows], ["P1"])
+
     def test_comparativo(self):
         rows = self._store().query("qp_SP_DocumentDetail",
                                    filters={"nvfac_totp": [">", 150]})

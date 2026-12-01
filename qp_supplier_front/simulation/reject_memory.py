@@ -125,6 +125,9 @@ def run_reject(store, doc_names=None):
     """
     from qp_supplier_front.resources.documenteme import runtime
     from qp_supplier_front.simulation import references_memory
+    from qp_supplier_front.simulation.documents_memory import (
+        memory_clear_assignment,
+    )
     from qp_supplier_front.simulation.master_setup_source import (
         MemoryMasterSetupSource,
     )
@@ -196,6 +199,7 @@ def run_reject(store, doc_names=None):
         old_state = store.get_value("qp_SP_DocumentDetail", name, "nvfac_esta")
         store.set_value("qp_SP_DocumentDetail", name, "nvfac_esta", "PR")
         _memory_timeline(store).set_state(name, "PR", old_state=old_state)
+        memory_clear_assignment(store, doc)
         ok = _send_sequence(store, name, company_tax_id,
                             event_http_fn, url, headers, method)
         if ok:

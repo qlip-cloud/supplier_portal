@@ -459,8 +459,15 @@ function getValidInputs() {
             if ($input.hasClass("date")) { // Solo agrega si el valor no está vacío
                 return;
             }
-            else // Solo agrega si el valor no está vacío
-                inputs[id] = ["like", `${value}%`];
+            // filter-contains busca coincidencias en cualquier parte del texto
+            // (p. ej. nombre del proveedor); el resto mantiene la busqueda
+            // por prefijo historica.
+            if ($input.hasClass("filter-contains")) {
+                inputs[id] = ["like", `%${value}%`];
+                return;
+            }
+            // Solo agrega si el valor no está vacío
+            inputs[id] = ["like", `${value}%`];
         }
     });
 
