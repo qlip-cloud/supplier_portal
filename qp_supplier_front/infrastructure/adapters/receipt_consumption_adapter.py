@@ -56,6 +56,10 @@ def get_receipt_lines(purchase_order, frappe_module=None):
         row.get("name"): row.get("qp_supplier_oc") or ""
         for row in receipts
     }
+    date_by_receipt = {
+        row.get("name"): row.get("posting_date")
+        for row in receipts
+    }
     names = list(oc_by_receipt)
     if not names:
         return []
@@ -70,6 +74,7 @@ def get_receipt_lines(purchase_order, frappe_module=None):
         {
             "receipt": item.get("parent") or "",
             "oc": oc_by_receipt.get(item.get("parent")) or "",
+            "posting_date": date_by_receipt.get(item.get("parent")),
             "receipt_item": item.get("name") or "",
             "item_code": item.get("item_code") or "",
             "qty": item.get("qty") or 0,

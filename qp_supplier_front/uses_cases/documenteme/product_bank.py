@@ -142,10 +142,13 @@ def _failure(reason, item_code):
     }
 
 
-def _allocate(consolidated, available_lines, availability, epsilon):
-    """Intenta asignar una factura sobre una copia de la disponibilidad.
+def _allocate_greedy(consolidated, available_lines, availability, epsilon):
+    """Reparte la factura entre varios recibos, segmento por segmento.
 
-    No muta `availability`: devuelve los `deltas` a aplicar si todo se cubre.
+    Ordena los segmentos de cada producto por (recibo, idx) y consume del
+    primero al ultimo. Es el fallback cuando ningun recibo cubre la factura
+    completa. No muta `availability`: devuelve los `deltas` a aplicar si todo
+    se cubre.
     """
     trial = {key: _to_float(value) for key, value in (availability or {}).items()}
     allocation = []
@@ -208,6 +211,136 @@ def _allocate(consolidated, available_lines, availability, epsilon):
         "reason": "",
         "item_code": "",
     }
+
+
+def _segments_by_receipt(available_lines):
+    """Agrupa los segmentos disponibles por nombre de recibo."""
+    grouped = {}
+    for segment in (available_lines or []):
+        receipt = str(segment.get("receipt") or "")
+        if not receipt:
+            continue
+        grouped.setdefault(receipt, []).append(segment)
+    return grouped
+
+
+def _receipt_post_date(segments):
+    """Fecha de posteo del recibo (la menor si hubiera variantes)."""
+    dates = [
+        str(segment.get("posting_date"))
+        for segment in (segments or [])
+        if segment.get("posting_date")
+    ]
+    return min(dates) if dates else ""
+
+
+def _receipt_cover(consolidated, segments, availability, epsilon):
+    """Asigna desde UN recibo si cubre toda la factura.
+
+    Retorna (allocation, consumed, leftover) o None si el recibo no cubre todas
+    las lineas (producto homologado + mismo precio + cantidad suficiente).
+    `leftover` es la cantidad del recibo que quedaria libre para esta factura.
+    """
+    allocation = []
+    consumed = {}
+    leftover = 0.0
+    for line in consolidated:
+        code = line.get("item_code")
+        priced = [
+            segment for segment in segments
+            if segment.get("item_code") == code
+            and abs(_to_float(segment.get("rate")) - line["rate"]) <= epsilon
+        ]
+        if not priced:
+            return None
+
+        priced.sort(key=lambda segment: int(segment.get("idx") or 0))
+        total = sum(
+            _to_float(availability.get(segment.get("receipt_item")))
+            for segment in priced
+        )
+        if total + epsilon < line["qty"]:
+            return None
+
+        remaining = line["qty"]
+        for segment in priced:
+            if remaining <= epsilon:
+                break
+            row_key = segment.get("receipt_item")
+            take = min(_to_float(availability.get(row_key)), remaining)
+            if take <= 0:
+                continue
+            allocation.append({
+                "receipt": segment.get("receipt") or "",
+                "oc": segment.get("oc") or "",
+                "receipt_item": row_key,
+                "item_code": code,
+                "qty": take,
+                "rate": line["rate"],
+                "amount": take * line["rate"],
+                "idx": segment.get("idx") or 0,
+                "uom": segment.get("uom") or "",
+            })
+            consumed[row_key] = consumed.get(row_key, 0.0) + take
+            remaining -= take
+
+        if remaining > epsilon:
+            return None
+        leftover += total - line["qty"]
+
+    return allocation, consumed, leftover
+
+
+def _allocate_whole_receipt(consolidated, available_lines, availability,
+                            epsilon):
+    """Asigna toda la factura desde un unico recibo, si alguno la cubre.
+
+    Entre varios recibos que cubren completo se elige el de menor sobrante
+    (el que deja menos cantidad sin usar); a igualdad, el de fecha de posteo
+    mas antigua y luego por nombre. Devuelve None si ninguno cubre la factura
+    completa (se cae al reparto multi-recibo).
+    """
+    grouped = _segments_by_receipt(available_lines)
+    if not grouped:
+        return None
+
+    candidates = []
+    for receipt in sorted(grouped):
+        segments = grouped[receipt]
+        cover = _receipt_cover(consolidated, segments, availability, epsilon)
+        if cover is None:
+            continue
+        allocation, consumed, leftover = cover
+        candidates.append((
+            round(leftover, 6),
+            _receipt_post_date(segments),
+            receipt,
+            allocation,
+            consumed,
+        ))
+
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda candidate: candidate[:3])
+    _leftover, _date, _receipt, allocation, consumed = candidates[0]
+    return {
+        "ok": True,
+        "allocation": allocation,
+        "deltas": consumed,
+        "reason": "",
+        "item_code": "",
+    }
+
+
+def _allocate(consolidated, available_lines, availability, epsilon):
+    """Asigna una factura: primero intenta un recibo completo, luego greedy."""
+    whole = _allocate_whole_receipt(
+        consolidated, available_lines, availability, epsilon)
+    if whole is not None:
+        return whole
+    return _allocate_greedy(
+        consolidated, available_lines, availability, epsilon)
 
 
 def allocate_invoice(invoice_lines, available_lines, epsilon=DEFAULT_EPSILON):

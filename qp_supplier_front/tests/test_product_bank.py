@@ -183,5 +183,70 @@ class PackInvoicesTest(unittest.TestCase):
         self.assertIn("F1", failures)
 
 
+class WholeReceiptPreferenceTest(unittest.TestCase):
+    """Si un recibo cubre toda la factura, se prefiere sobre partir el reparto."""
+
+    def test_prefiere_recibo_que_cubre_completo(self):
+        available = [
+            _seg("R1A", "A", 40, 10, receipt="REC-A"),
+            _seg("R2A", "A", 60, 10, receipt="REC-B"),
+            _seg("R3A", "A", 100, 10, receipt="REC-C"),
+        ]
+        result = allocate_invoice([_line("A", 100, 10)], available)
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            {row["receipt"] for row in result["allocation"]}, {"REC-C"})
+        self.assertEqual(result["deltas"], {"R3A": 100})
+
+    def test_menor_sobrante_entre_varios_completos(self):
+        available = [
+            _seg("REX", "A", 150, 10, receipt="REC-X"),
+            _seg("REY", "A", 100, 10, receipt="REC-Y"),
+        ]
+        result = allocate_invoice([_line("A", 100, 10)], available)
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            {row["receipt"] for row in result["allocation"]}, {"REC-Y"})
+        self.assertEqual(result["deltas"], {"REY": 100})
+
+    def test_recibo_completo_requiere_todas_las_lineas(self):
+        available = [
+            _seg("R1A", "A", 100, 10, receipt="REC-A"),
+            _seg("R1B", "B", 10, 20, receipt="REC-A"),
+            _seg("R2A", "A", 100, 10, receipt="REC-B"),
+            _seg("R2B", "B", 100, 20, receipt="REC-B"),
+        ]
+        result = allocate_invoice(
+            [_line("A", 50, 10), _line("B", 50, 20)], available)
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            {row["receipt"] for row in result["allocation"]}, {"REC-B"})
+
+    def test_sin_recibo_completo_cae_a_reparto_multi_recibo(self):
+        available = [
+            _seg("R1", "A", 25, 10, receipt="REC-1"),
+            _seg("R2", "A", 40, 10, receipt="REC-2"),
+        ]
+        result = allocate_invoice([_line("A", 65, 10)], available)
+        self.assertTrue(result["ok"])
+        self.assertEqual(len(result["allocation"]), 2)
+
+    def test_sobrante_del_recibo_completo_queda_libre(self):
+        available = [
+            _seg("REX", "A", 150, 10, receipt="REC-X"),
+            _seg("REY", "A", 100, 10, receipt="REC-Y"),
+        ]
+        invoices = [
+            {"name": "F1", "lines": [_line("A", 100, 10)]},
+            {"name": "F2", "lines": [_line("A", 100, 10)]},
+        ]
+        allocations, failures = pack_invoices(invoices, available)
+        self.assertEqual(failures, {})
+        self.assertEqual(
+            {row["receipt"] for row in allocations["F1"]}, {"REC-Y"})
+        self.assertEqual(
+            {row["receipt"] for row in allocations["F2"]}, {"REC-X"})
+
+
 if __name__ == "__main__":
     unittest.main()
