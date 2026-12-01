@@ -33,14 +33,19 @@ class _FakeDB(object):
 
 
 class _FakeFrappe(object):
-    def __init__(self, receipts, items, consumptions=None):
+    def __init__(self, receipts, items, consumptions=None,
+                 detail_lines=None, homologation=None, suppliers=None):
         self.receipts = receipts
         self.items = items
         self.consumptions = consumptions or []
+        self.detail_lines = detail_lines or []
+        self.homologation = homologation or []
+        self.suppliers = suppliers or []
         self.inserted = []
         self.db = _FakeDB()
 
-    def get_all(self, doctype, filters=None, fields=None, order_by=None):
+    def get_all(self, doctype, filters=None, fields=None, order_by=None,
+                **kwargs):
         filters = filters or {}
         if doctype == "Purchase Receipt":
             return list(self.receipts)
@@ -48,6 +53,12 @@ class _FakeFrappe(object):
             return list(self.items)
         if doctype == adapter.CONSUMPTION_DOCTYPE:
             return self._filter_consumptions(filters)
+        if doctype == "Supplier":
+            return list(self.suppliers)
+        if doctype == "qp_SP_ItemHomologation":
+            return list(self.homologation)
+        if doctype == "qp_SP_DetailLine":
+            return list(self.detail_lines)
         return []
 
     def _filter_consumptions(self, filters):
@@ -156,6 +167,55 @@ class AllocationForInvoiceTest(unittest.TestCase):
     def test_sin_reservas_vacio(self):
         self.assertEqual(
             adapter.allocation_for_invoice(DOC, frappe_module=_frappe()), [])
+
+
+class AllocationUsesInvoicePriceTest(unittest.TestCase):
+    """El precio enviado sale de la factura, no del recibo reservado."""
+
+    def _frappe(self):
+        return _FakeFrappe(
+            receipts=[{"name": "REC-1", "qp_supplier_oc": "OC1",
+                       "posting_date": "2026-01-01"}],
+            items=[{"name": "R1", "parent": "REC-1", "item_code": "ITEM-A",
+                    "qty": 100, "rate": 8769, "idx": 1, "uom": "UN"}],
+            consumptions=[
+                {"receipt_item": "R1", "qty": 100, "unit_price": 8769,
+                 "status": "Reservado", "invoice_doc": "DOC-1",
+                 "item_code": "ITEM-A", "purchase_receipt": "REC-1"},
+            ],
+            detail_lines=[
+                {"nvpro_codi": "90248872", "nvdet_tcan": 100,
+                 "nvdet_valo": 10000, "nvdet_stot": 1000000},
+            ],
+            homologation=[
+                {"supplier_item_code": "90248872", "bc_item_code": "ITEM-A"},
+            ],
+            suppliers=["900162414"],
+        )
+
+    def test_usa_precio_de_factura(self):
+        doc = dict(DOC, nvpro_ndoc="900162414")
+        rows = adapter.allocation_for_invoice(doc, frappe_module=self._frappe())
+        self.assertEqual(len(rows), 1)
+        self.assertAlmostEqual(rows[0]["rate"], 10000)
+        self.assertAlmostEqual(rows[0]["amount"], 1000000)
+
+    def test_sin_linea_de_factura_conserva_precio_recibo(self):
+        doc = dict(DOC, nvpro_ndoc="900162414")
+        frappe = _FakeFrappe(
+            receipts=[{"name": "REC-1", "qp_supplier_oc": "OC1",
+                       "posting_date": "2026-01-01"}],
+            items=[{"name": "R1", "parent": "REC-1", "item_code": "ITEM-A",
+                    "qty": 100, "rate": 8769, "idx": 1, "uom": "UN"}],
+            consumptions=[
+                {"receipt_item": "R1", "qty": 100, "unit_price": 8769,
+                 "status": "Reservado", "invoice_doc": "DOC-1",
+                 "item_code": "ITEM-A", "purchase_receipt": "REC-1"},
+            ],
+            suppliers=["900162414"],
+        )
+        rows = adapter.allocation_for_invoice(doc, frappe_module=frappe)
+        self.assertAlmostEqual(rows[0]["rate"], 8769)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,9 @@ Adaptador de infraestructura del consumo por linea de recepcion
 - reserve_lines: reserva atomica (lock + re-chequeo + insert) de una seleccion
   por linea; todo-o-nada.
 - consume_lines / release_lines: transiciones de estado de la factura.
-- list_for_invoice / consumed_amount: lectura para superaprobacion.
+- list_for_invoice / consumed_amount: lectura de las reservas y su monto.
+- allocation_for_invoice: tramos para el payload y la superaprobacion, con el
+  precio efectivo de la factura (no el del recibo reservado).
 
 Lazy imports de frappe (patron frappe_module) para poder importar el modulo sin
 Frappe instalado.
@@ -216,13 +218,56 @@ def list_for_invoice(invoice_doc, frappe_module=None):
     return get_consumptions(invoice_doc=invoice_doc, frappe_module=frappe_module)
 
 
+def _invoice_unit_prices(doc, frappe):
+    """Precio unitario efectivo de la factura por item_code homologado.
+
+    El precio autoritativo de la linea de factura es `nvdet_stot / nvdet_tcan`
+    (via `invoice_line_qty_rate`), porque es el monto que cuadra con
+    `nvfac_stot`. El precio del recibo/OC puede ser distinto y no debe enviarse
+    en la aprobacion por producto. Si un mismo producto aparece en la factura
+    con precios distintos (ambiguo para el consumo por linea) se omite para no
+    inventar un precio; el tramo conserva el precio de la reserva.
+    """
+    from qp_supplier_front.infrastructure.adapters.item_homologation_adapter import (  # noqa: E501
+        get_homologation_map,
+        get_invoice_detail_lines,
+        resolve_supplier,
+    )
+    from qp_supplier_front.uses_cases.documenteme.product_bank import (
+        consolidate_invoice_lines,
+        homologate_invoice_lines,
+    )
+
+    supplier = resolve_supplier(doc.get("nvpro_ndoc"), frappe_module=frappe)
+    homologation = get_homologation_map(supplier, frappe_module=frappe)
+    detail = get_invoice_detail_lines(doc.get("name"), frappe_module=frappe)
+    lines, _missing = homologate_invoice_lines(detail, homologation)
+
+    prices = {}
+    ambiguous = set()
+    for line in consolidate_invoice_lines(lines):
+        code = line.get("item_code")
+        if not code:
+            continue
+        rate = float(line.get("rate") or 0)
+        if code in prices and abs(prices[code] - rate) > 0.01:
+            ambiguous.add(code)
+            continue
+        prices[code] = rate
+    for code in ambiguous:
+        prices.pop(code, None)
+    return prices
+
+
 def allocation_for_invoice(doc, frappe_module=None):
     """Tramos de asignacion (banco por producto) desde las reservas de la factura.
 
     Traduce las lineas de consumo activas (`Reservado`/`Consumido`) de la
     factura a la forma que consume el payload (`get_lines_for_product_allocation`)
     y el calculo de superaprobacion (`amount`). Se usa cuando la seleccion fue
-    manual: se envia exactamente lo que el usuario aplico.
+    manual: se envia exactamente lo que el usuario aplico, pero con el PRECIO
+    EFECTIVO DE LA FACTURA (no el del recibo reservado). Si la factura no tiene
+    el producto (o su precio es ambiguo) se conserva el precio de la reserva.
     """
     frappe = _frappe(frappe_module)
     rows = get_consumptions(
@@ -230,18 +275,22 @@ def allocation_for_invoice(doc, frappe_module=None):
     if not rows:
         return []
 
+    prices_by_item = _invoice_unit_prices(doc, frappe)
     lines = get_receipt_lines(doc.get("nvfac_orde"), frappe_module=frappe)
     lines_by_item = {line.get("receipt_item"): line for line in lines}
     allocation = []
     for row in rows:
         line = lines_by_item.get(row.get("receipt_item")) or {}
+        item_code = row.get("item_code") or line.get("item_code") or ""
         qty = row.get("qty")
-        rate = row.get("unit_price") or line.get("rate") or 0
+        rate = prices_by_item.get(item_code)
+        if rate is None:
+            rate = row.get("unit_price") or line.get("rate") or 0
         allocation.append({
             "receipt": line.get("receipt") or row.get("purchase_receipt") or "",
             "oc": line.get("oc") or "",
             "receipt_item": row.get("receipt_item"),
-            "item_code": row.get("item_code") or line.get("item_code") or "",
+            "item_code": item_code,
             "qty": qty,
             "rate": rate,
             "amount": float(qty or 0) * float(rate or 0),

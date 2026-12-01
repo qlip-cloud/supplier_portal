@@ -2106,11 +2106,15 @@ def _product_selection_violations(docs, is_service_supplier_fn=None,
                 "blocking": True,
             })
             continue
-        # Diferencia de montos: lo aplicado (cantidad x precio) contra el
-        # subtotal de la factura (advertencia forceable, igual que el banco
-        # por monto).
-        selected_total = receipt_consumption_adapter.consumed_amount(
-            doc.get("name"), frappe_module=frappe)
+        # Diferencia de montos: lo aplicado (cantidad x precio efectivo de la
+        # factura) contra el subtotal de la factura (advertencia forceable,
+        # igual que el banco por monto). El precio autoritativo es el de la
+        # factura, no el del recibo reservado.
+        segments = receipt_consumption_adapter.allocation_for_invoice(
+            doc, frappe_module=frappe)
+        selected_total = sum(
+            float(row.get("qty") or 0) * float(row.get("rate") or 0)
+            for row in segments)
         violation = _selection_floor_violation(
             doc.get("nvfac_nume"),
             doc.get("nvfac_stot") or 0,
