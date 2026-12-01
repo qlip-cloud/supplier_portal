@@ -1363,6 +1363,34 @@ def _create_purchase_invoice_bc(doc_number, document_detail_name):
     bc_doc.insert(ignore_permissions=True)
 
 
+def clear_document_assignment(doc):
+    """Quita la asignacion de la factura aprobada (BCC).
+
+    Al aprobarse, la factura deja de tener usuario asignado para que solo la
+    vean los roles con vision total (Administrador Documenteme/Administrator).
+    Es tolerante a fallos: la factura ya fue creada, un error al limpiar la
+    asignacion no debe marcarla como fallida.
+    """
+    from qp_supplier_front.uses_cases.documenteme.assign import clear_assignment
+
+    sync_line = doc.get("document_sync_line") or doc.get("nvfac_nume")
+    if not sync_line:
+        return
+    try:
+        if not frappe.db.exists("qp_SP_DocumentSyncLine", sync_line):
+            return
+        clear_assignment(
+            [sync_line],
+            lambda doctype, name: frappe.get_doc(doctype, name),
+            lambda line: line.save(ignore_permissions=True),
+        )
+    except Exception:
+        frappe.log_error(
+            message=frappe.get_traceback(),
+            title="Limpiar asignacion documenteme al aprobar",
+        )
+
+
 def mark_registered(doc, doc_number):
     from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
         RealTimelineAdapter,
@@ -1370,6 +1398,7 @@ def mark_registered(doc, doc_number):
     RealTimelineAdapter(frappe_module=frappe).set_state(doc.get("name"), "BCC")
     doc["nvfac_esta"] = "BCC"
     resolve_open_alerts(doc.get("name"))
+    clear_document_assignment(doc)
 
 
 def mark_error(doc, error):
@@ -1465,6 +1494,7 @@ def mark_duplicate_registered(doc, error, now):
     RealTimelineAdapter(frappe_module=frappe).set_state(doc.get("name"), "BCC")
     doc["nvfac_esta"] = "BCC"
     resolve_open_alerts(doc.get("name"))
+    clear_document_assignment(doc)
     insert_alert(
         doc.get("name"),
         (

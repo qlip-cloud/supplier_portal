@@ -9,7 +9,10 @@ Ejecutar con: python -m pytest qp_supplier_front/tests/test_documenteme_assign.p
 """
 import unittest
 
-from qp_supplier_front.uses_cases.documenteme.assign import assign_documents
+from qp_supplier_front.uses_cases.documenteme.assign import (
+    assign_documents,
+    clear_assignment,
+)
 
 
 class _FakeLine(object):
@@ -114,6 +117,32 @@ class TestAssignDocuments(unittest.TestCase):
             ["a@x.com"],
             [row.get("user") for row in line_b.assigned_users],
         )
+
+
+class TestClearAssignment(unittest.TestCase):
+
+    def test_limpia_child_y_assigned_to_legacy(self):
+        line = _FakeLine(
+            "SL-1",
+            assigned_to="viejo@x.com",
+            assigned_users=[{"user": "a@x.com"}, {"user": "b@x.com"}],
+        )
+        store = _FakeStore([line])
+
+        clear_assignment(["SL-1"], store.get_doc, store.save)
+
+        self.assertIsNone(line.assigned_to)
+        self.assertEqual([], line.assigned_users)
+        self.assertEqual(1, line.saved)
+
+    def test_ignora_nombres_vacios(self):
+        line = _FakeLine("SL-1", assigned_to="a@x.com")
+        store = _FakeStore([line])
+
+        clear_assignment(["", None, "SL-1"], store.get_doc, store.save)
+
+        self.assertIsNone(line.assigned_to)
+        self.assertEqual([], line.assigned_users)
 
 
 if __name__ == "__main__":

@@ -84,6 +84,7 @@
                         <button type="button" class="btn btn-danger btn-sm rounded" id="reject-document"
                             title="Rechazar">Rechazar</button>
                         <button type="button" class="btn btn-success btn-sm rounded" id="approve-document"
+                            data-can-see-all="{{ 1 if can_see_all else 0 }}"
                             title="Aprobar">Aprobar</button>
                         <button type="button" class="btn btn-primary btn-sm rounded" id="refresh_filter_list"
                             data-is-administrator="{{ 1 if is_administrator else 0 }}"

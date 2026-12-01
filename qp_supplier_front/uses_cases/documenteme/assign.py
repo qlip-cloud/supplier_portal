@@ -29,3 +29,14 @@ def assign_documents(sync_line_names, users, get_doc_fn, save_fn):
         save_fn(line)
 
     return normalized
+
+
+def clear_assignment(sync_line_names, get_doc_fn, save_fn):
+    """Limpia la asignacion (usuarios y assigned_to legacy) de las lineas.
+
+    Reutiliza assign_documents con una lista vacia: deja el child
+    `assigned_users` sin filas y `assigned_to` en None. Se usa cuando la
+    factura queda aprobada para que no siga asignada a un usuario.
+    """
+    names = [name for name in (sync_line_names or []) if name]
+    return assign_documents(names, [], get_doc_fn, save_fn)
