@@ -1970,6 +1970,22 @@ def _product_bank_selected(data):
         return False
 
 
+def _has_available_receipt_lines(doc):
+    """True si la OC de la factura tiene lineas de recepcion aplicables.
+
+    El banco por producto solo puede exigir "aplicar productos" cuando la OC
+    tiene productos de recepcion con disponibilidad. Sin recepciones (o con
+    todo el cupo consumido) no hay nada que aplicar: se degrada al aviso no
+    bloqueante, igual que el banco por monto (`_no_receipts_warning`).
+    """
+    from qp_supplier_front.infrastructure.adapters import (
+        receipt_consumption_adapter,
+    )
+    lines = receipt_consumption_adapter.available_lines(
+        (doc or {}).get("nvfac_orde"), frappe_module=frappe)
+    return any(float(line.get("available_qty") or 0) > 0 for line in lines)
+
+
 MUST_APPLY_PRODUCTS_WARNING = (
     "La orden de compra {} tiene recepciones; debe aplicar en la factura los "
     "productos que la respaldan"
@@ -1982,9 +1998,10 @@ def make_manual_product_allocation(backend="BC", is_service_supplier_fn=None,
 
     En modo `Por Producto` la seleccion manual reserva lineas de recepcion
     (`qp_SP_ReceiptLineConsumption`); la aprobacion envia exactamente esas
-    lineas, sin re-asignar. Las facturas de credito sin reservas se bloquean
-    ("debe aplicar productos"); el resto (contado/NC/servicio/delivery) pasa
-    con sus lineas normales.
+    lineas, sin re-asignar. Las facturas de credito con recepciones aplicables
+    y sin reservas se bloquean ("debe aplicar productos"); sin recepciones
+    aplicables pasan con sus lineas normales (GP tipo 2 / BC contra la OC), y
+    el resto (contado/NC/servicio/delivery) tambien pasa.
     """
     from qp_supplier_front.infrastructure.adapters import (
         receipt_consumption_adapter,
@@ -2016,7 +2033,9 @@ def make_manual_product_allocation(backend="BC", is_service_supplier_fn=None,
                 allocation[doc.get("name")] = segments
                 valid.append(doc)
                 continue
-            if _is_pure_credit(doc, is_service_supplier_fn):
+            if _is_pure_credit(doc, is_service_supplier_fn) and (
+                    not doc.get("nvfac_orde")
+                    or _has_available_receipt_lines(doc)):
                 errors.append({
                     "name": doc.get("name"),
                     "nvfac_nume": doc.get("nvfac_nume"),
@@ -2045,6 +2064,7 @@ def _product_selection_violations(docs, is_service_supplier_fn=None,
     )
     from qp_supplier_front.uses_cases.documenteme.approve import (
         _is_pure_credit,
+        _no_receipts_warning,
         _selection_floor_violation,
         get_registrable_blockers,
     )
@@ -2065,6 +2085,18 @@ def _product_selection_violations(docs, is_service_supplier_fn=None,
         reserved = receipt_consumption_adapter.list_for_invoice(
             doc.get("name"), frappe_module=frappe)
         if not reserved:
+            if not _has_available_receipt_lines(doc):
+                # La OC no tiene recepciones aplicables (no existen o estan
+                # consumidas): no hay nada que aplicar. Aviso forceable, igual
+                # que el banco por monto.
+                violations.append({
+                    "nvfac_nume": doc.get("nvfac_nume"),
+                    "violations": [
+                        _no_receipts_warning(_first_purchase_order(doc))
+                    ],
+                    "blocking": False,
+                })
+                continue
             violations.append({
                 "nvfac_nume": doc.get("nvfac_nume"),
                 "violations": [
