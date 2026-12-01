@@ -26,3 +26,5 @@ docs/
 .opencode/plans/ADD-BC-strategy.md
 docs/SIMULACION-DOCUMENTEME.md
 qp_supplier_front/context/referencia.xml
+documents/envio.json
+documents/respuesta.txt
