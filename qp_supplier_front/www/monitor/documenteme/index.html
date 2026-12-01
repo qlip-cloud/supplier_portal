@@ -30,8 +30,23 @@
                         </div>
                         <div class="dm-filter">
                             <input type="text" autocomplete="off"
+                                class="input-with-feedback form-control floating-input bold filter-list filter-contains"
+                                maxlength="140" data-fieldtype="Data" data-doctype="Issue" id="nvpro_nomb"
+                                placeholder="Nombre del proveedor">
+                        </div>
+                        <div class="dm-filter">
+                            <input type="text" autocomplete="off"
                                 class="input-with-feedback form-control floating-input bold filter-list" maxlength="140"
                                 data-fieldtype="Data" data-doctype="Issue" id="nvfac_nume" placeholder="Factura">
+                        </div>
+                        <div class="dm-filter dm-filter-status">
+                            <select class="form-control filter-list" name="document_type" id="nvtip_docu"
+                                data-label="Tipo de documento" data-fieldtype="Select">
+                                <option value="0" selected="selected" class="custom-option">Tipo de documento</option>
+                                <option value="F">Factura</option>
+                                <option value="C">Nota Crédito</option>
+                                <option value="D">Nota Débito</option>
+                            </select>
                         </div>
                         <div class="dm-filter dm-filter-date">
                             <input type="date" autocomplete="off"
