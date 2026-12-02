@@ -14,7 +14,7 @@ from qp_supplier_front.resources.utils import pagination  # noqa: E402
 
 class TestRenderPaginationSuperApprove(unittest.TestCase):
 
-    def _render(self):
+    def _render(self, roles=None):
         captured = {}
 
         def fake_render(template, context):
@@ -41,7 +41,7 @@ class TestRenderPaginationSuperApprove(unittest.TestCase):
                 patch.object(
                     pagination, "get_sync_backend",
                     return_value="BC"):
-            frappe_mock.get_roles.return_value = []
+            frappe_mock.get_roles.return_value = roles or []
             frappe_mock.session.user = "ruth.torin@mentum.com.co"
             frappe_mock.render_template.side_effect = fake_render
             pagination.render_pagination(
@@ -53,6 +53,14 @@ class TestRenderPaginationSuperApprove(unittest.TestCase):
 
     def test_incluye_can_super_approve_en_el_contexto(self):
         self.assertTrue(self._render().get("can_super_approve"))
+
+    def test_administrador_documenteme_puede_asignar_bc(self):
+        captured = self._render(roles=["Administrador Documenteme"])
+        self.assertTrue(captured.get("can_assign_bc"))
+
+    def test_sin_rol_admin_no_puede_asignar_bc(self):
+        captured = self._render(roles=["Administrador Compras Documenteme"])
+        self.assertFalse(captured.get("can_assign_bc"))
 
 
 if __name__ == "__main__":

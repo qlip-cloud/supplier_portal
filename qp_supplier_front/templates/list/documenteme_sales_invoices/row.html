@@ -38,7 +38,7 @@
 
 <tr class="card-header" data-row="{{ row.name }}" data-toggle="collapse" data-target="#detail-{{ row.name.replace(':', '_') }}" aria-expanded="false">
     <td class="text-center">
-        <input type="checkbox" name="seleccion" value="{{ row.name }}" onclick="event.stopPropagation()" {% if row.nvfac_esta in ["A", "R", "BCC", "PA", "PR", "SR", "FE"] or row.auto_approve_processing or (row.nvfac_esta == "PSA" and not can_super_approve) %}disabled{% endif %}>
+        <input type="checkbox" name="seleccion" value="{{ row.name }}" data-state="{{ row.nvfac_esta }}" onclick="event.stopPropagation()" {% if row.auto_approve_processing or (row.nvfac_esta == "PSA" and not can_super_approve) or (row.nvfac_esta in ["A", "R", "PA", "PR", "SR", "FE"]) or (row.nvfac_esta == "BCC" and not (can_assign_bc|default(false))) %}disabled{% endif %}>
     </td>
     <td>{{ row.nvpro_ndoc }}</td>
     <td>{{ row.nvpro_nomb or "" }}</td>
@@ -94,7 +94,7 @@
         <button type="button" class="btn-control-download" style="color:{{ '#28a745' if row.non_xml_count > 0 else '#6c757d' }};border:0;background:none;padding:6px 8px;cursor:pointer;vertical-align:middle" title="{% if row.non_xml_count > 0 %}Descargar documentos{% else %}Cargar documento{% endif %}" data-name="{{ row.name }}" data-nvfac-nume="{{ row.nvfac_nume }}" data-locked="{{ 1 if row.nvfac_esta == 'FE' else 0 }}">
             <span class="material-symbols-outlined" style="font-size:22px">download</span>
         </button>
-        {% if can_reassign and row.nvfac_esta != "FE" %}
+        {% if can_reassign and row.nvfac_esta != "FE" and (row.nvfac_esta != "BCC" or (can_assign_bc|default(false))) %}
         <button type="button" class="btn-control-assign" style="color:{{ '#007bff' if row.assigned_to_name else '#6c757d' }};border:0;background:none;padding:6px 8px;cursor:pointer;vertical-align:middle" title="{{ row.assigned_to_name or 'Asignado a' }}" data-name="{{ row.name }}">
             <span class="material-symbols-outlined" style="font-size:22px">assignment_ind</span>
         </button>

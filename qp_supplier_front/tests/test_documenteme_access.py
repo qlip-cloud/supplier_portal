@@ -74,6 +74,33 @@ class TestCanReassignDocumenteme(unittest.TestCase):
         self.assertFalse(documenteme_access.can_reassign_documenteme(None))
 
 
+class TestCanAssignBcInvoices(unittest.TestCase):
+
+    def test_administrador_documenteme_puede_asignar_bc(self):
+        self.assertTrue(
+            documenteme_access.can_assign_bc_invoices([SEE_ALL]))
+
+    def test_administrator_puede_asignar_bc(self):
+        self.assertTrue(
+            documenteme_access.can_assign_bc_invoices(["Administrator"]))
+
+    def test_compras_no_puede_asignar_bc(self):
+        self.assertFalse(
+            documenteme_access.can_assign_bc_invoices([COMPRAS]))
+
+    def test_sede_no_puede_asignar_bc(self):
+        self.assertFalse(
+            documenteme_access.can_assign_bc_invoices([SEDE]))
+
+    def test_sin_roles_no_puede_asignar_bc(self):
+        self.assertFalse(
+            documenteme_access.can_assign_bc_invoices([]))
+
+    def test_none_no_puede_asignar_bc(self):
+        self.assertFalse(
+            documenteme_access.can_assign_bc_invoices(None))
+
+
 class TestIsSedeDocumenteme(unittest.TestCase):
 
     def test_solo_sede_true(self):

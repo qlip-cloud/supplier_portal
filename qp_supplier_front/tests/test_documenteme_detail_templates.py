@@ -94,7 +94,7 @@ def _row(limited):
 
 class TestDetailTemplates(unittest.TestCase):
 
-    def _render_row(self, limited, row=None):
+    def _render_row(self, limited, row=None, can_assign_bc=False):
         template = _env().get_template(
             "qp_supplier_front/templates/list/documenteme_sales_invoices/"
             "row.html")
@@ -104,8 +104,18 @@ class TestDetailTemplates(unittest.TestCase):
             documenteme_backend="BC",
             can_super_approve=True,
             can_reassign=True,
+            can_assign_bc=can_assign_bc,
             is_sede_documenteme=False,
         )
+
+    def _checkbox_for(self, html, name):
+        import re
+        match = re.search(
+            r'<input[^>]*name="seleccion"[^>]*value="%s"[^>]*>' % re.escape(name),
+            html,
+        )
+        self.assertIsNotNone(match)
+        return match.group(0)
 
     def test_fila_limitada_muestra_resumen_y_no_el_banco(self):
         html = self._render_row(True)
@@ -144,6 +154,41 @@ class TestDetailTemplates(unittest.TestCase):
         self.assertIn('data-pane="receipts"', html)
         self.assertIn("receipt-bank", html)
         self.assertIn("oc-products-group", html)
+
+    def test_factura_bcc_seleccionable_para_admin(self):
+        row = _row(False)
+        row["nvfac_esta"] = "BCC"
+        html = self._render_row(False, row=row, can_assign_bc=True)
+        checkbox = self._checkbox_for(html, row["name"])
+        self.assertIn('data-state="BCC"', checkbox)
+        self.assertNotIn("disabled", checkbox)
+
+    def test_factura_bcc_no_seleccionable_sin_permiso(self):
+        row = _row(False)
+        row["nvfac_esta"] = "BCC"
+        html = self._render_row(False, row=row, can_assign_bc=False)
+        checkbox = self._checkbox_for(html, row["name"])
+        self.assertIn("disabled", checkbox)
+
+    def test_factura_no_bcc_mantiene_seleccion(self):
+        row = _row(False)
+        row["nvfac_esta"] = "E"
+        html = self._render_row(False, row=row, can_assign_bc=False)
+        checkbox = self._checkbox_for(html, row["name"])
+        self.assertIn('data-state="E"', checkbox)
+        self.assertNotIn("disabled", checkbox)
+
+    def test_factura_bcc_conserva_icono_asignar_para_admin(self):
+        row = _row(False)
+        row["nvfac_esta"] = "BCC"
+        html = self._render_row(False, row=row, can_assign_bc=True)
+        self.assertIn("btn-control-assign", html)
+
+    def test_factura_bcc_oculta_icono_asignar_sin_permiso(self):
+        row = _row(False)
+        row["nvfac_esta"] = "BCC"
+        html = self._render_row(False, row=row, can_assign_bc=False)
+        self.assertNotIn("btn-control-assign", html)
 
 
 if __name__ == "__main__":
