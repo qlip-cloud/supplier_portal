@@ -1,0 +1,232 @@
+# -*- coding: utf-8 -*-
+"""
+revert_creation.py (documenteme) - recursos
+===========================================
+Revierte una factura en "BCC" (Creada en BC) a "E" (Registrado) desde la
+vista del portal.
+
+Dos caminos:
+
+- **local**: la factura quedo en "BCC" porque BC reporto "ya existe" pero no
+  hay creacion local (`qp_SP_PurchaseInvoice`/`qp_SP_PurchaseInvoiceBC`).
+  No hay nada que reversar en BC: se devuelve a "E" localmente.
+- **requires_bc**: la factura la creamos nosotros. Requiere el servicio de
+  reversion de BC, que aun no existe: fail-closed, no se modifica nada y se
+  informa al usuario. El notificador se inyecta via runtime.
+
+Roles permitidos: `can_see_all_documenteme` (Administrator y Administrador
+Documenteme). Solo un `BCC` es revertible.
+
+No se borra traza: el cambio de estado queda en el timeline (hook
+`before_save`) y se agrega una entrada de historial con el motivo y el usuario.
+"""
+
+import frappe
+
+from qp_supplier_front.infrastructure.adapters.receipt_claim_adapter import (
+    claimed_receipt_names,
+    release_receipts,
+)
+from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
+    RealTimelineAdapter,
+)
+from qp_supplier_front.resources.documenteme import runtime
+from qp_supplier_front.resources.documenteme._approve_base import (
+    clear_document_assignment,
+)
+from qp_supplier_front.resources.response import handler as response
+from qp_supplier_front.services.documenteme_access import (
+    can_see_all_documenteme,
+)
+from qp_supplier_front.uses_cases.documenteme.revert_creation import (
+    MODE_LOCAL,
+    MODE_REQUIRES_BC,
+    UNAVAILABLE_MESSAGE,
+    build_created_history_message,
+    build_history_message,
+    build_local_revert_fields,
+    classify_revert,
+    revert_skip_reason,
+)
+
+DOCUMENT_DETAIL = "qp_SP_DocumentDetail"
+PURCHASE_INVOICE = "qp_SP_PurchaseInvoice"
+PURCHASE_INVOICE_BC = "qp_SP_PurchaseInvoiceBC"
+
+STATUS_REVERTED = "reverted"
+
+
+def _has_permission(user_roles):
+    return can_see_all_documenteme(user_roles)
+
+
+def _clean_motive(motive):
+    return str(motive or "").strip()
+
+
+def _has_creation(doc_name):
+    """True si la factura tiene algun artefacto de creacion en BC.
+
+    Criterio fail-safe: ante cualquier PI o PIBC se considera creada por
+    nosotros y no se revierte localmente.
+    """
+    if frappe.db.exists(PURCHASE_INVOICE, doc_name):
+        return True
+    return bool(frappe.db.exists(
+        PURCHASE_INVOICE_BC, {"purchase_invoice": doc_name}
+    ))
+
+
+def _history(doc_name, message):
+    RealTimelineAdapter(frappe_module=frappe).add_assignment(
+        doc_name, message, user=frappe.session.user
+    )
+
+
+def _apply_local_revert(doc):
+    """Persiste la vuelta a "E" y limpia la asignacion operativa.
+
+    `doc.save()` dispara el hook `before_save` que registra la transicion
+    BCC -> E en el timeline. Las alertas, event logs y demas traza no se tocan.
+    """
+    for field, value in build_local_revert_fields().items():
+        setattr(doc, field, value)
+    doc.save()
+    clear_document_assignment(doc)
+
+
+def _apply_created_unlink(doc):
+    """Desvincula (sin borrar) lo derivado de la creacion en BC.
+
+    Dormido hasta que el notificador BC responda exito. Conserva las filas:
+    - PI: quita `invoice_id`/`confirmation_id` (el numero viejo queda en la
+      PIBC y en el historial).
+    - PIBC: quita el link `purchase_invoice`.
+    - Recepciones: libera `qp_invoice` para que vuelvan al banco.
+
+    Retorna el numero BC viejo para el historial.
+    """
+    old_bc_number = ""
+    if frappe.db.exists(PURCHASE_INVOICE, doc.get("name")):
+        old_bc_number = frappe.db.get_value(
+            PURCHASE_INVOICE, doc.get("name"), "invoice_id"
+        ) or ""
+        frappe.db.set_value(
+            PURCHASE_INVOICE,
+            doc.get("name"),
+            {"invoice_id": None, "confirmation_id": None},
+        )
+
+    pibc_names = frappe.get_all(
+        PURCHASE_INVOICE_BC,
+        filters={"purchase_invoice": doc.get("name")},
+        pluck="name",
+    ) or []
+    for pibc_name in pibc_names:
+        frappe.db.set_value(
+            PURCHASE_INVOICE_BC, pibc_name, "purchase_invoice", None
+        )
+
+    receipt_names = claimed_receipt_names(
+        doc.get("nvfac_nume"), frappe_module=frappe
+    )
+    if receipt_names:
+        release_receipts(doc, receipt_names, frappe_module=frappe)
+
+    return old_bc_number
+
+
+@frappe.whitelist()
+def preview(doc_name):
+    """Pre-valida la accion y devuelve el modo (local | requires_bc)."""
+    try:
+        if not _has_permission(frappe.get_roles()):
+            response(
+                403, "No tiene permisos para revertir la creacion en BC"
+            )
+            return
+
+        if not doc_name:
+            response(400, "Falta el documento")
+            return
+
+        doc = frappe.get_doc(DOCUMENT_DETAIL, doc_name)
+        reason = revert_skip_reason(doc.get("nvfac_esta"))
+        if reason:
+            response(400, reason)
+            return
+
+        mode = classify_revert(_has_creation(doc.get("name")))
+        data = {"mode": mode, "state": doc.get("nvfac_esta")}
+        if mode == MODE_REQUIRES_BC:
+            data["message"] = UNAVAILABLE_MESSAGE
+        response(200, "ok", data)
+
+    except Exception as error:
+        frappe.db.rollback()
+        response(500, "Error al validar la reversion: {}".format(str(error)))
+
+
+@frappe.whitelist()
+def revert_creation(doc_name, motive):
+    """Revierte una factura BCC a E (local) o falla cerrado (requiere BC)."""
+    try:
+        if not _has_permission(frappe.get_roles()):
+            response(
+                403, "No tiene permisos para revertir la creacion en BC"
+            )
+            return
+
+        if not doc_name:
+            response(400, "Falta el documento")
+            return
+
+        motive = _clean_motive(motive)
+        if not motive:
+            response(400, "El motivo de la reversion es obligatorio")
+            return
+
+        doc = frappe.get_doc(DOCUMENT_DETAIL, doc_name)
+        reason = revert_skip_reason(doc.get("nvfac_esta"))
+        if reason:
+            response(400, reason)
+            return
+
+        mode = classify_revert(_has_creation(doc.get("name")))
+
+        if mode == MODE_REQUIRES_BC:
+            notifier = runtime.resolve().get("reversal_notifier_fn")
+            result = (
+                notifier(doc, motive) if callable(notifier)
+                else {"status": "unavailable"}
+            )
+            if (result or {}).get("status") != STATUS_REVERTED:
+                response(
+                    200,
+                    UNAVAILABLE_MESSAGE,
+                    {"mode": MODE_REQUIRES_BC, "performed": False},
+                )
+                return
+
+            old_bc_number = _apply_created_unlink(doc)
+            _apply_local_revert(doc)
+            _history(
+                doc.get("name"),
+                build_created_history_message(old_bc_number, motive),
+            )
+        else:
+            _apply_local_revert(doc)
+            _history(doc.get("name"), build_history_message(motive))
+
+        frappe.db.commit()
+        response(
+            200,
+            "Factura revertida a Registrado",
+            {"mode": mode, "performed": True},
+        )
+
+    except Exception as error:
+        frappe.db.rollback()
+        response(
+            500, "Error al revertir la creacion en BC: {}".format(str(error))
+        )

@@ -1303,6 +1303,14 @@ def persist_invoice(doc, doc_number, now, sync_flow="BC"):
         "qp_SP_PurchaseInvoice", "name", {doc.get("name")}
     )
     if doc.get("name") in existing_names:
+        current_number = frappe.db.get_value(
+            "qp_SP_PurchaseInvoice", doc.get("name"), "invoice_id"
+        )
+        if current_number:
+            return doc_number
+        # PI desvinculada por una reversion (invoice_id vacio): re-bindearla
+        # al numero que BC devuelve en este nuevo intento.
+        _rebind_reverted_invoice(doc, doc_number, now, sync_flow)
         return doc_number
 
     supplier = get_supplier_by_tax_id(doc.get("nvpro_ndoc"))
@@ -1335,6 +1343,29 @@ def persist_invoice(doc, doc_number, now, sync_flow="BC"):
     return doc_number
 
 
+def _rebind_reverted_invoice(doc, doc_number, now, sync_flow):
+    """Re-bindea una PI desvinculada por una reversion al nuevo numero BC.
+
+    Solo se usa cuando la PI existe con `invoice_id` vacio (reversion previa):
+    conserva la fila (name = documento) y actualiza el numero BC y la
+    referencia de confirmacion. Tambien re-liga la PIBC si el numero coincide
+    con una fila desvinculada.
+    """
+    frappe.db.set_value(
+        "qp_SP_PurchaseInvoice",
+        doc.get("name"),
+        {
+            "invoice_id": doc_number,
+            "confirmation_id": None,
+            "qp_sync_flow": sync_flow,
+            "registration_date": now[:10],
+            "modified": now,
+            "modified_by": "Administrator",
+        },
+    )
+    _create_purchase_invoice_bc(doc_number, doc.get("name"))
+
+
 def _persist_for_backend(sync_flow):
     """Envoltorio de persist_invoice con el flujo de sincronizacion fijado
     (BC o GP). Mantiene la firma (doc, doc_number, now) del core."""
@@ -1354,6 +1385,19 @@ def _create_purchase_invoice_bc(doc_number, document_detail_name):
     if not doc_number or not document_detail_name:
         return
     if frappe.db.exists("qp_SP_PurchaseInvoiceBC", doc_number):
+        # Una reversion pudo dejar la fila PIBC sin link (el numero BC se
+        # conserva para auditoria). Si BC reutiliza el mismo numero, re-ligar
+        # en lugar de saltar la creacion.
+        current_link = frappe.db.get_value(
+            "qp_SP_PurchaseInvoiceBC", doc_number, "purchase_invoice"
+        )
+        if not current_link:
+            frappe.db.set_value(
+                "qp_SP_PurchaseInvoiceBC",
+                doc_number,
+                "purchase_invoice",
+                document_detail_name,
+            )
         return
     bc_doc = frappe.get_doc({
         "doctype": "qp_SP_PurchaseInvoiceBC",
@@ -2011,6 +2055,41 @@ def get_nc_devolution_excess(doc, data=None):
     return excess_message(excess)
 
 
+def split_approvable(doc_names):
+    """Separa la seleccion en facturas aprobables y rechazadas (a revertir).
+
+    Una factura en estado "R" no se puede aprobar: el flujo por lote la omite
+    y el front informa que primero debe revertirse. Las demas se dejan pasar
+    al core para que aplique sus bloqueos habituales (BCC/PA/PR/A/FE).
+
+    Retorna (approvable_docs, skipped): approvable_docs trae name/nvfac_nume/
+    nvfac_esta para que el front pueda informar cuales se aprobaran; skipped
+    incluye name/nvfac_nume/state/reason de las rechazadas.
+    """
+    components = runtime.resolve()
+    cb = components.get("approve_callbacks") or {}
+    get_docs_fn = cb.get("get_docs_fn", get_docs)
+    docs = get_docs_fn(doc_names)
+    approvable = []
+    skipped = []
+    for doc in (docs or []):
+        state = doc.get("nvfac_esta")
+        if state == "R":
+            skipped.append({
+                "name": doc.get("name"),
+                "nvfac_nume": doc.get("nvfac_nume"),
+                "state": state,
+                "reason": "La factura esta rechazada; primero debe revertirse",
+            })
+            continue
+        approvable.append({
+            "name": doc.get("name"),
+            "nvfac_nume": doc.get("nvfac_nume"),
+            "nvfac_esta": state,
+        })
+    return approvable, skipped
+
+
 def collect_document_violations(doc_names, backend="BC"):
     """Advertencias de aprobacion automatica por factura (pre-validacion).
 
@@ -2222,15 +2301,27 @@ def run_approve(doc_names_raw, send_request_fn=None, force=False, backend="BC"):
         response(403, "No tiene permisos para aprobar facturas")
         return
 
-    selected_receipts = _build_manual_receipt_selection(doc_names, backend=backend)
+    approvable_docs, skipped = split_approvable(doc_names)
+    approvable = [doc.get("name") for doc in approvable_docs]
+    if not approvable:
+        response(
+            400,
+            "Ninguna de las facturas seleccionadas se puede aprobar; las "
+            "rechazadas deben revertirse primero",
+            {"skipped": skipped},
+        )
+        return
+
+    selected_receipts = _build_manual_receipt_selection(approvable, backend=backend)
 
     result = approve_documents_core(
-        doc_names,
+        approvable,
         send_request_fn=send_request_fn,
         force=force,
         selected_receipts=selected_receipts,
         backend=backend,
     )
+    result["skipped"] = skipped
     frappe.db.commit()
 
     errors = result.get("errors") or []

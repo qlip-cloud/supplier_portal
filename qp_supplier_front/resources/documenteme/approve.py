@@ -20,6 +20,7 @@ from qp_supplier_front.resources.documenteme._approve_base import (
     _has_permission,
     collect_document_violations,
     run_approve,
+    split_approvable,
 )
 from qp_supplier_front.resources.response import handler as response
 
@@ -31,10 +32,16 @@ def validate(doc_names):
             response(403, "No tiene permisos para aprobar facturas")
             return
 
+        names = parse_json(doc_names)
+        approvable, skipped = split_approvable(names)
         violation_docs = collect_document_violations(
-            parse_json(doc_names), backend=resolve_backend()
+            approvable, backend=resolve_backend()
         )
-        response(200, "ok", {"violations": violation_docs})
+        response(200, "ok", {
+            "violations": violation_docs,
+            "skipped": skipped,
+            "approvable": approvable,
+        })
 
     except Exception as error:
         frappe.db.rollback()

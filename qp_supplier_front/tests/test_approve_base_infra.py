@@ -390,5 +390,86 @@ class TestApproveDocumentsCoreEndpointWiring(unittest.TestCase):
         self.assertNotIn("NoRecepcion", invoice["vendorInvoiceLine"][0])
 
 
+class TestSplitApprovable(unittest.TestCase):
+
+    def _run(self, docs):
+        bundle = {"approve_callbacks": {"get_docs_fn": lambda names: docs}}
+        with patch.object(infra.runtime, "resolve", return_value=bundle):
+            return infra.split_approvable(["D1", "D2", "D3"])
+
+    def test_separa_rechazadas_de_aprobables(self):
+        approvable, skipped = self._run([
+            {"name": "D1", "nvfac_nume": "F1", "nvfac_esta": "E"},
+            {"name": "D2", "nvfac_nume": "F2", "nvfac_esta": "R"},
+            {"name": "D3", "nvfac_nume": "F3", "nvfac_esta": "V"},
+        ])
+        self.assertEqual(
+            [doc["name"] for doc in approvable], ["D1", "D3"]
+        )
+        self.assertEqual(approvable[0]["nvfac_nume"], "F1")
+        self.assertEqual(len(skipped), 1)
+        self.assertEqual(skipped[0]["name"], "D2")
+        self.assertEqual(skipped[0]["nvfac_nume"], "F2")
+        self.assertEqual(skipped[0]["state"], "R")
+
+    def test_sin_rechazadas_no_omite_nada(self):
+        approvable, skipped = self._run([
+            {"name": "D1", "nvfac_nume": "F1", "nvfac_esta": "E"},
+        ])
+        self.assertEqual(
+            [doc["name"] for doc in approvable], ["D1"]
+        )
+        self.assertEqual(skipped, [])
+
+
+class TestRunApproveSkipsRejected(unittest.TestCase):
+
+    def test_aprueba_solo_las_aprobables(self):
+        response = MagicMock()
+        skipped = [{
+            "name": "D2", "nvfac_nume": "F2", "state": "R",
+            "reason": "La factura esta rechazada; primero debe revertirse",
+        }]
+        with patch.object(infra, "_has_permission", return_value=True), \
+                patch.object(infra, "parse_json", side_effect=lambda v: v), \
+                patch.object(
+                    infra, "split_approvable",
+                    return_value=([{"name": "D1", "nvfac_nume": "F1"}], skipped),
+                ), \
+                patch.object(
+                    infra, "_build_manual_receipt_selection",
+                    return_value={},
+                ), \
+                patch.object(
+                    infra, "approve_documents_core",
+                    return_value={"approved": [], "errors": []},
+                ) as core, \
+                patch.object(infra, "response", response), \
+                patch.object(infra, "frappe", MagicMock()):
+            infra.run_approve(["D1", "D2"])
+
+        self.assertEqual(core.call_args[0][0], ["D1"])
+        self.assertEqual(response.call_args[0][2]["skipped"], skipped)
+
+    def test_sin_aprobables_responde_400_sin_llamar_al_core(self):
+        response = MagicMock()
+        skipped = [{
+            "name": "D2", "nvfac_nume": "F2", "state": "R",
+            "reason": "La factura esta rechazada; primero debe revertirse",
+        }]
+        with patch.object(infra, "_has_permission", return_value=True), \
+                patch.object(infra, "parse_json", side_effect=lambda v: v), \
+                patch.object(
+                    infra, "split_approvable", return_value=([], skipped)
+                ), \
+                patch.object(infra, "approve_documents_core") as core, \
+                patch.object(infra, "response", response):
+            infra.run_approve(["D2"])
+
+        core.assert_not_called()
+        self.assertEqual(response.call_args[0][0], 400)
+        self.assertEqual(response.call_args[0][2]["skipped"], skipped)
+
+
 if __name__ == "__main__":
     unittest.main()
