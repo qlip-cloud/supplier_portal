@@ -49,6 +49,20 @@ def can_reassign_documenteme(user_roles):
     return any(role in (user_roles or []) for role in REASSIGN_ROLES)
 
 
+def can_assign_bc_invoices(user_roles):
+    """True si el usuario puede seleccionar/asignar facturas creadas en BC.
+
+    Solo los roles con vision total (Administrator y Administrador
+    Documenteme) pueden marcar una factura en ``BCC`` para asignarla. El resto
+    de roles que reasignan (Compras) no la seleccionan por lote.
+    """
+    roles = list(user_roles or [])
+    return (
+        can_see_all_documenteme(roles)
+        and can_reassign_documenteme(roles)
+    )
+
+
 def is_sede_documenteme(user_roles):
     """True si el usuario es Administrador Sede Documenteme restringido.
 
