@@ -35,10 +35,12 @@
 } -%}
 
 {%- set can_add_po = row.nvfac_conv != "1" and row.nvtip_docu != "C" and row.nvfac_esta in ["E", "SO"] and (row.qp_manual_purchase_order or not row.ordenes_compra) -%}
+{#- Un rechazo reversible se puede seleccionar para el revertir por lote. -#}
+{%- set row_select_disabled = row.nvfac_esta in ["A", "BCC", "PA", "PR", "SR", "FE"] or (row.nvfac_esta == "R" and not row.revertible_rejection) or row.auto_approve_processing or (row.nvfac_esta == "PSA" and not can_super_approve) -%}
 
 <tr class="card-header" data-row="{{ row.name }}" data-toggle="collapse" data-target="#detail-{{ row.name.replace(':', '_') }}" aria-expanded="false">
     <td class="text-center">
-        <input type="checkbox" name="seleccion" value="{{ row.name }}" onclick="event.stopPropagation()" {% if row.nvfac_esta in ["A", "R", "BCC", "PA", "PR", "SR", "FE"] or row.auto_approve_processing or (row.nvfac_esta == "PSA" and not can_super_approve) %}disabled{% endif %}>
+        <input type="checkbox" name="seleccion" value="{{ row.name }}" onclick="event.stopPropagation()" {% if row_select_disabled %}disabled{% endif %}>
     </td>
     <td>{{ row.nvpro_ndoc }}</td>
     <td>{{ row.nvpro_nomb or "" }}</td>
@@ -121,6 +123,22 @@
                 <span class="material-symbols-outlined" style="font-size:22px">lock</span>
             </button>
             {% endif %}
+        {% endif %}
+        {% if can_revert_rejection and row.revertible_rejection %}
+        <button type="button" class="btn-control-revert-reject" style="color:#004D90;border:0;background:none;padding:6px 8px;cursor:pointer;vertical-align:middle"
+            title="Revertir rechazo"
+            data-name="{{ row.name }}"
+            data-invoice="{{ row.nvfac_nume }}">
+            <span class="material-symbols-outlined" style="font-size:22px">undo</span>
+        </button>
+        {% endif %}
+        {% if can_revert_creation and row.nvfac_esta == "BCC" %}
+        <button type="button" class="btn-control-revert-creation" style="color:#004D90;border:0;background:none;padding:6px 8px;cursor:pointer;vertical-align:middle"
+            title="Revertir creación en BC"
+            data-name="{{ row.name }}"
+            data-invoice="{{ row.nvfac_nume }}">
+            <span class="material-symbols-outlined" style="font-size:22px">restart_alt</span>
+        </button>
         {% endif %}
         </td>
 </tr>

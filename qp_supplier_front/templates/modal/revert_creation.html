@@ -1,0 +1,36 @@
+{% if can_revert_creation %}
+<div class="modal fade" id="revert_creation_modal" tabindex="-1" aria-labelledby="revert_creation_label" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="revert_creation_label">Revertir creación en BC</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <p style="margin-bottom:10px">
+                    Factura <strong id="revert-creation-invoice">-</strong>
+                </p>
+                <div class="alert alert-warning" style="font-size:12px">
+                    La factura volverá al estado <strong>Registrado (E)</strong> y
+                    quedará disponible para volver a enviarse. Se conserva toda la
+                    traza (alertas, eventos e historial) y se registra en el
+                    historial quién hizo la reversión y con qué motivo.
+                </div>
+                <div class="form-group">
+                    <label for="revert_creation_motive">Indique el motivo *</label>
+                    <textarea class="form-control" id="revert_creation_motive" rows="3"></textarea>
+                </div>
+                <input type="hidden" id="revert_creation_doc">
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default btn-sm btn-modal-close" data-dismiss="modal">
+                    <span class="hidden-xs">Cerrar</span>
+                </button>
+                <button type="button" class="btn btn-sm btn-primary" disabled id="confirm-revert-creation">Revertir</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}

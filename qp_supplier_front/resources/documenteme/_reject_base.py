@@ -80,6 +80,46 @@ def _normalize_doc_names(raw):
     return _unique(names)
 
 
+def _reject_skip_entry(doc):
+    """Factura omitida de un rechazo por lote (estado no rechazable)."""
+    return {
+        "name": doc.name,
+        "nvfac_nume": doc.get("nvfac_nume"),
+        "state": doc.get("nvfac_esta"),
+        "reason": "La factura no se puede rechazar en su estado actual ({})".format(
+            doc.get("nvfac_esta") or "-"
+        ),
+    }
+
+
+def build_reject_selection(doc_names_raw):
+    """Carga la seleccion y la parte en rechazables, omitidas y prohibidas.
+
+    Se usa tanto en el rechazo como en su pre-validacion. Aplica el mismo
+    filtro de acceso que el resto del flujo. Retorna (docs, skipped, forbidden).
+    """
+    doc_names = _normalize_doc_names(doc_names_raw)
+    user_roles = frappe.get_roles()
+    see_all = can_see_all_documenteme(user_roles)
+    assigned_lines = (
+        None if see_all
+        else set(get_assigned_sync_line_names(frappe.session.user))
+    )
+    docs = []
+    skipped = []
+    forbidden = []
+    for doc_name in doc_names:
+        doc = frappe.get_doc("qp_SP_DocumentDetail", doc_name)
+        if not see_all and doc.get("document_sync_line") not in assigned_lines:
+            forbidden.append(doc_name)
+            continue
+        if doc.nvfac_esta not in REJECTABLE_STATES:
+            skipped.append(_reject_skip_entry(doc))
+            continue
+        docs.append(doc)
+    return docs, skipped, forbidden
+
+
 def _release_claimed_receipts(doc):
     """Libera las recepciones reclamadas por la factura al rechazarla.
 
@@ -131,24 +171,7 @@ def run_reject(doc_names_raw, motive, is_invoice_error_raw, send_request_fn):
         response(400, "El motivo del rechazo es obligatorio")
         return
 
-    see_all = can_see_all_documenteme(user_roles)
-    assigned_lines = (
-        None if see_all
-        else set(get_assigned_sync_line_names(frappe.session.user))
-    )
-
-    docs = []
-    blocked = []
-    forbidden = []
-    for doc_name in doc_names:
-        doc = frappe.get_doc("qp_SP_DocumentDetail", doc_name)
-        if not see_all and doc.get("document_sync_line") not in assigned_lines:
-            forbidden.append(doc_name)
-            continue
-        if doc.nvfac_esta not in REJECTABLE_STATES:
-            blocked.append({"doc": doc_name, "state": doc.nvfac_esta})
-            continue
-        docs.append(doc)
+    docs, skipped, forbidden = build_reject_selection(doc_names_raw)
 
     if forbidden:
         response(
@@ -158,11 +181,11 @@ def run_reject(doc_names_raw, motive, is_invoice_error_raw, send_request_fn):
         )
         return
 
-    if blocked:
+    if not docs:
         response(
             400,
-            "Algunas facturas no se pueden rechazar en su estado actual",
-            {"blocked": blocked},
+            "Ninguna de las facturas seleccionadas se puede rechazar",
+            {"skipped": skipped},
         )
         return
 
@@ -224,15 +247,28 @@ def run_reject(doc_names_raw, motive, is_invoice_error_raw, send_request_fn):
             frappe.db.commit()
 
     if not rejects:
+        message = "Rechazo completado"
+        if skipped:
+            message += ". {} factura(s) no se rechazaron por su estado.".format(
+                len(skipped)
+            )
         response(
             200,
-            "Rechazo completado",
-            {"rejected": direct_rejected, "in_process": []},
+            message,
+            {
+                "rejected": direct_rejected,
+                "in_process": [],
+                "skipped": skipped,
+            },
         )
         return
 
     in_process = [item["doc"] for item in rejects]
-    breakdown = {"rejected": direct_rejected, "in_process": in_process}
+    breakdown = {
+        "rejected": direct_rejected,
+        "in_process": in_process,
+        "skipped": skipped,
+    }
 
     if enqueue_error:
         breakdown["enqueue_error"] = enqueue_error
@@ -244,8 +280,13 @@ def run_reject(doc_names_raw, motive, is_invoice_error_raw, send_request_fn):
         )
         return
 
-    if len(doc_names) == 1:
+    processed = len(direct_rejected) + len(rejects)
+    if processed == 1:
         message = "Rechazo en proceso para la factura"
     else:
-        message = "Rechazo en proceso para las {} facturas".format(len(doc_names))
+        message = "Rechazo en proceso para las {} facturas".format(processed)
+    if skipped:
+        message += ". {} factura(s) no se rechazaron por su estado.".format(
+            len(skipped)
+        )
     response(200, message, breakdown)

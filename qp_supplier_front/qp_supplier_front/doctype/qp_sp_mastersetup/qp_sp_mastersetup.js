@@ -103,6 +103,9 @@ frappe.ui.form.on('qp_SP_MasterSetup', {
 
 var DOCUMENTEME_MAX_RANGE_DAYS = 90;
 var URL_SYNC_DOCUMENTEME_RANGE = 'qp_supplier_front.uses_cases.documents.sync_all_whitelist.sync_by_date_range';
+var URL_DOCUMENTEME_RANGE_JOB_STATUS = 'qp_supplier_front.uses_cases.documents.sync_all_whitelist.get_documents_sync_job_status';
+var DOCUMENTEME_RANGE_POLL_MS = 3000;
+var DOCUMENTEME_RANGE_POLL_MAX = 1200;
 
 function open_documenteme_range_dialog(){
 	let today = frappe.datetime.get_today();
@@ -209,7 +212,8 @@ function sync_documenteme_range(fecha_inicio, fecha_fin){
 		method: URL_SYNC_DOCUMENTEME_RANGE,
 		args: {
 			fecha_inicio: fecha_inicio,
-			fecha_fin: fecha_fin
+			fecha_fin: fecha_fin,
+			enqueue: 1
 		},
 		freeze: true,
 		freeze_message: __('Sincronizando facturas de Documenteme...'),
@@ -217,7 +221,75 @@ function sync_documenteme_range(fecha_inicio, fecha_fin){
 			if (r.exc){
 				return;
 			}
-			show_documenteme_range_result(r.message || {});
+			let result = r.message || {};
+			if (result.sync_enqueued){
+				// El rango se encola para no cortarse por timeout del proxy.
+				// Se mantiene la vista bloqueada hasta que el job termina.
+				frappe.dom.freeze(__('Sincronizando facturas de Documenteme...'));
+				poll_documenteme_range_sync(0);
+				return;
+			}
+			show_documenteme_range_result(result);
+		}
+	});
+}
+
+function poll_documenteme_range_sync(attempts){
+	if (attempts >= DOCUMENTEME_RANGE_POLL_MAX){
+		frappe.dom.unfreeze();
+		frappe.msgprint({
+			title: __('Sincronización en curso'),
+			message: __('La sincronización sigue en curso. Actualice la lista cuando termine.'),
+			indicator: 'orange'
+		});
+		return;
+	}
+	frappe.call({
+		method: URL_DOCUMENTEME_RANGE_JOB_STATUS,
+		callback: function(r){
+			let status = r.message || {};
+			if (status.pending){
+				setTimeout(function(){ poll_documenteme_range_sync(attempts + 1); }, DOCUMENTEME_RANGE_POLL_MS);
+				return;
+			}
+			frappe.dom.unfreeze();
+			if (status.waiting_worker){
+				frappe.msgprint({
+					title: __('Sincronización pendiente'),
+					message: __('La sincronización quedó en cola porque no hay worker activo.'),
+					indicator: 'orange'
+				});
+				return;
+			}
+			if (status.stale){
+				frappe.msgprint({
+					title: __('Sincronización interrumpida'),
+					message: __('La sincronización anterior parece haberse interrumpido. Un administrador debe desbloquearla desde el monitor de Documenteme.'),
+					indicator: 'orange'
+				});
+				return;
+			}
+			if (status.success === false){
+				frappe.msgprint({
+					title: __('No se pudo sincronizar'),
+					message: status.error || __('Error interno'),
+					indicator: 'red'
+				});
+				return;
+			}
+			show_documenteme_range_result({
+				success: true,
+				created_count: status.created_count || 0,
+				fetch_blocked: status.fetch_blocked
+			});
+		},
+		error: function(){
+			frappe.dom.unfreeze();
+			frappe.msgprint({
+				title: __('No se pudo sincronizar'),
+				message: __('Error consultando el estado de la sincronización.'),
+				indicator: 'red'
+			});
 		}
 	});
 }

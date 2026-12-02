@@ -61,6 +61,12 @@ def get_context(context):
     # Cerrar/reabrir externamente: solo Administrador Documenteme y
     # Administrator (Administrador Sede/Compras quedan fuera).
     context.can_external_close = context.can_see_all
+    # Revertir un rechazo que no viajo a documenteme: misma vision total que
+    # el cierre externo (Administrador Documenteme / Administrator).
+    context.can_revert_rejection = context.can_see_all
+    # Revertir una creacion en BC (BCC -> E): misma vision total que el cierre
+    # externo (Administrador Documenteme / Administrator).
+    context.can_revert_creation = context.can_see_all
     context.documenteme_backend = get_sync_backend()
 
     bundle = runtime.resolve()
