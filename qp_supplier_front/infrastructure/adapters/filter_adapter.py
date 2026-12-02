@@ -23,12 +23,17 @@ def get_bc_suppliers():
     return frappe.db.get_list("Supplier", pluck="name")
 
 
-def get_existing_ids(doctype, id_field, candidate_ids=None):
+def get_existing_ids(doctype, id_field, candidate_ids=None, supplier_field=None, supplier_id=None):
+    filters = {}
+
     if candidate_ids:
-        return set(frappe.get_all(
-            doctype,
-            filters={id_field: ["in", list(candidate_ids)]},
-            pluck=id_field,
-        ))
+        filters[id_field] = ["in", list(candidate_ids)]
+
+    if supplier_field and supplier_id:
+        filters[supplier_field] = supplier_id
+
+    if filters:
+        return set(frappe.get_all(doctype, filters=filters, pluck=id_field))
+
     return set(frappe.get_all(doctype, pluck=id_field))
 

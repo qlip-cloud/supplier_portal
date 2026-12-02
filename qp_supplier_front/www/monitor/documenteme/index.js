@@ -150,13 +150,25 @@ $(document).ready(function () {
                     });
                     var backendUsed = (response.data && response.data.backend) || "BC";
                     var badgeText = backendUsed === "GP" ? "Creada en GP" : "Creada en BC";
+                    // Al aprobar se limpia la asignacion: la factura deja de
+                    // verse para los roles restringidos (Sede/Compras). Para
+                    // los administradores se mantiene el badge actualizado.
+                    var canSeeAll = $("#approve-document").attr("data-can-see-all") === "1";
                     $('tbody input[name="seleccion"]:checked').each(function () {
                         var $row = $(this).closest("tr");
                         if (approvedNames.indexOf($(this).val()) !== -1) {
-                            $row.find(".status-badge")
-                                .removeClass("status-open status-ready status-cancelled status-paid")
-                                .addClass("status-default")
-                                .text(badgeText);
+                            if (canSeeAll) {
+                                $row.find(".status-badge")
+                                    .removeClass("status-open status-ready status-cancelled status-paid")
+                                    .addClass("status-default")
+                                    .text(badgeText);
+                            } else {
+                                var target = $row.attr("data-target");
+                                if (target) {
+                                    $(target).remove();
+                                }
+                                $row.remove();
+                            }
                         }
                         $(this).prop("checked", false);
                     });
@@ -1067,18 +1079,30 @@ $(document).ready(function () {
                 $("#is_invoice_error").prop("checked", false);
                 var rejectedDocs = (response.data && response.data.rejected) || [];
                 var inProcessDocs = (response.data && response.data.in_process) || [];
+                // Al rechazar tambien se limpia la asignacion: para los roles
+                // restringidos la factura sale de su cola.
+                var canSeeAll = $("#approve-document").attr("data-can-see-all") === "1";
                 $('tbody input[name="seleccion"]:checked').each(function () {
                     var docName = $(this).val();
-                    var $badge = $(this).closest("tr").find(".status-badge");
-                    $badge.removeClass("status-open status-ready status-paid status-default status-cancelled status-progress");
-                    if (inProcessDocs.indexOf(docName) !== -1) {
-                        $badge.addClass("status-progress").text("En proceso de rechazo");
-                    } else if (rejectedDocs.indexOf(docName) !== -1) {
-                        $badge.addClass("status-cancelled").text("Rechazada");
+                    var $row = $(this).closest("tr");
+                    if (!canSeeAll) {
+                        var target = $row.attr("data-target");
+                        if (target) {
+                            $(target).remove();
+                        }
+                        $row.remove();
                     } else {
-                        // Respuesta sin desglose (backend previo): conservar
-                        // el comportamiento anterior.
-                        $badge.addClass("status-progress").text("En proceso de rechazo");
+                        var $badge = $row.find(".status-badge");
+                        $badge.removeClass("status-open status-ready status-paid status-default status-cancelled status-progress");
+                        if (inProcessDocs.indexOf(docName) !== -1) {
+                            $badge.addClass("status-progress").text("En proceso de rechazo");
+                        } else if (rejectedDocs.indexOf(docName) !== -1) {
+                            $badge.addClass("status-cancelled").text("Rechazada");
+                        } else {
+                            // Respuesta sin desglose (backend previo): conservar
+                            // el comportamiento anterior.
+                            $badge.addClass("status-progress").text("En proceso de rechazo");
+                        }
                     }
                     $(this).prop("checked", false);
                 });

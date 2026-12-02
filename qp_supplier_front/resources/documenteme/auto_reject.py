@@ -116,6 +116,14 @@ def _retry_enabled_for(doc_ident):
     return bool(value)
 
 
+def _clear_assignment(doc):
+    """Limpia la asignacion al pasar la factura a PR (rechazo en proceso)."""
+    from qp_supplier_front.resources.documenteme._approve_base import (
+        clear_document_assignment,
+    )
+    clear_document_assignment(doc)
+
+
 def _mark_pending(rejects):
     """Marca como "PR" (En proceso de rechazo) las facturas nuevas (estado E).
 
@@ -137,6 +145,7 @@ def _mark_pending(rejects):
             doc.qp_auto_reject_rule = item["rule"]
         initialize_event_schedule(doc, "R")
         doc.save()
+        _clear_assignment(doc)
 
 
 @frappe.whitelist()
