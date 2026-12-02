@@ -55,6 +55,10 @@ def _match_value(value, operator, expected):
 
 
 def _like_match(value, pattern):
+    # MariaDB compara LIKE sin distinguir mayusculas (collation *_ci), asi que
+    # la simulacion debe imitar ese comportamiento.
+    value = value.lower()
+    pattern = pattern.lower()
     if pattern.startswith("%") and pattern.endswith("%"):
         return pattern[1:-1] in value
     if pattern.endswith("%"):

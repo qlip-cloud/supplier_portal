@@ -165,7 +165,7 @@ def reconcile_detail_from_line(doc_data):
     current = frappe.db.get_value(
         "qp_SP_DocumentDetail",
         detail_name,
-        ["nvfac_esta", "nvfac_ueve"],
+        ["nvfac_esta", "nvfac_ueve", "document_sync_line"],
         as_dict=True,
     ) or {}
     old_state = current.get("nvfac_esta")
@@ -198,7 +198,30 @@ def reconcile_detail_from_line(doc_data):
         detail_name, new_ueve, old_state, new_state,
         state_changed=state_changed,
     )
+    if new_state in ("A", "R"):
+        _clear_assignment_on_final(
+            detail_name,
+            current.get("document_sync_line") or detail_name,
+        )
     return detail_name
+
+
+def _clear_assignment_on_final(detail_name, sync_line):
+    """Quita la asignacion cuando el re-sync deja la factura en A/R.
+
+    Un origen final (documenteme ya aprobo o rechazo) debe dejar la factura
+    sin asignacion, igual que el flujo manual. Lazy import: el helper real
+    vive en resources y la capa services no lo importa al cargar el modulo.
+    """
+    if not sync_line:
+        return
+    from qp_supplier_front.resources.documenteme._approve_base import (
+        clear_document_assignment,
+    )
+    clear_document_assignment({
+        "name": detail_name,
+        "document_sync_line": sync_line,
+    })
 
 
 def _record_final_conflict(detail_name, local_state, local_ueve,

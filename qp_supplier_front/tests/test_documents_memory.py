@@ -532,3 +532,51 @@ class TestManualPurchaseOrderResync(unittest.TestCase):
         row = self.store.get("qp_SP_DocumentDetail", self.name)
         self.assertEqual(row["nvfac_orde"], "OC-REAL")
         self.assertEqual(row["nvfac_esta"], "E")
+
+
+class TestClearAssignmentOnRegistered(unittest.TestCase):
+    """Al quedar aprobada (BCC) la factura pierde su asignacion en memoria."""
+
+    def setUp(self):
+        self.store = MemoryStore()
+        self.sync_line = "{}:F1".format(SIM_NIT)
+        self.store.insert("qp_SP_DocumentDetail", {
+            "name": self.sync_line,
+            "nvfac_nume": "F1",
+            "nvpro_ndoc": SIM_NIT,
+            "nvfac_esta": "V",
+            "document_sync_line": self.sync_line,
+        })
+        self.store.insert("qp_SP_DocumentSyncLine", {
+            "name": self.sync_line,
+            "nvfac_nume": "F1",
+            "assigned_to": "operador@sim.local",
+        })
+        self.store.insert("qp_SP_SyncLineAssignedUser", {
+            "name": "ASG-1",
+            "parent": self.sync_line,
+            "parenttype": "qp_SP_DocumentSyncLine",
+            "user": "operador@sim.local",
+        })
+
+    def _assert_sin_asignacion(self):
+        self.assertIsNone(self.store.get_value(
+            "qp_SP_DocumentSyncLine", self.sync_line, "assigned_to"))
+        self.assertEqual(0, self.store.count(
+            "qp_SP_SyncLineAssignedUser",
+            filters={"parent": self.sync_line}))
+
+    def _doc(self):
+        return {
+            "name": self.sync_line,
+            "document_sync_line": self.sync_line,
+        }
+
+    def test_mark_registered_limpia_asignacion(self):
+        mem.memory_mark_registered(self.store, self._doc())
+        self._assert_sin_asignacion()
+
+    def test_mark_duplicate_registered_limpia_asignacion(self):
+        mem.memory_mark_duplicate_registered(
+            self.store, self._doc(), "duplicada", None)
+        self._assert_sin_asignacion()

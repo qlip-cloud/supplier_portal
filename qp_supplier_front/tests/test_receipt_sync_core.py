@@ -69,7 +69,7 @@ def run_window(
             captures["fetch_calls"].append((endpoint, param))
             return fetch_result
 
-        def existing_ids_fn(doctype, id_field, candidate_ids=None):
+        def existing_ids_fn(doctype, id_field, candidate_ids=None, **kwargs):
             return set(existing_ids or [])
 
         def commit_fn():
@@ -217,7 +217,7 @@ class TestSyncPaymentsWindowLoggingSafety(unittest.TestCase):
             def fetch_fn(endpoint, param=None):
                 return {"payments": [{"vchrnmbr": "P-1", "vendor": "SUP-1"}]}
 
-            def existing_ids_fn(doctype, id_field, candidate_ids=None):
+            def existing_ids_fn(doctype, id_field, candidate_ids=None, **kwargs):
                 return set()
 
             def commit_fn():

@@ -165,6 +165,11 @@ def _memory_reconcile_detail(store, doc_data):
             previous_state=old_state,
             current_state=new_state,
         )
+    if new_state in ("A", "R"):
+        memory_clear_assignment(store, {
+            "name": name,
+            "document_sync_line": current.get("document_sync_line") or name,
+        })
     return name
 
 
@@ -713,6 +718,17 @@ def _memory_persist_nc_devolution(store, doc):
         })
 
 
+def memory_clear_assignment(store, doc):
+    """Quita la asignacion de la factura aprobada en el store en memoria."""
+    sync_line = doc.get("document_sync_line") or doc.get("nvfac_nume")
+    if not sync_line or not store.exists("qp_SP_DocumentSyncLine", sync_line):
+        return
+    store.set_value("qp_SP_DocumentSyncLine", sync_line, "assigned_to", None)
+    for row in store.query(
+            "qp_SP_SyncLineAssignedUser", filters={"parent": sync_line}):
+        store.delete("qp_SP_SyncLineAssignedUser", row.get("name"))
+
+
 def memory_mark_registered(store, doc, doc_number=None):
     old_state = store.get_value(
         "qp_SP_DocumentDetail", doc.get("name"), "nvfac_esta"
@@ -723,6 +739,7 @@ def memory_mark_registered(store, doc, doc_number=None):
     )
     for alert in store.query("qp_SP_Alert", filters={"parent": doc.get("name")}):
         store.set_value("qp_SP_Alert", alert["name"], "status", "Resuelta")
+    memory_clear_assignment(store, doc)
 
 
 def memory_mark_error(store, doc, error):
@@ -817,6 +834,7 @@ def memory_mark_duplicate_registered(store, doc, error, now):
     _memory_timeline(store).set_state(
         doc.get("name"), "BCC", old_state=old_state
     )
+    memory_clear_assignment(store, doc)
     store.insert("qp_SP_Alert", {
         "parent": doc.get("name"),
         "alert_message": ("La factura ya existe en BC; se detuvo el reintento. "

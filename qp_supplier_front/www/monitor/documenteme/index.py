@@ -54,9 +54,13 @@ def get_context(context):
     context.is_administrator = frappe.session.user == "Administrator"
     context.is_sede_documenteme = is_sede_documenteme(user_roles)
     context.can_reassign = can_reassign_documenteme(user_roles)
+    # Vision total: Administrador Documenteme y Administrator. Tras aprobar,
+    # la factura queda sin asignacion y deja de verse para los roles
+    # restringidos (Sede/Compras).
+    context.can_see_all = can_see_all_documenteme(user_roles)
     # Cerrar/reabrir externamente: solo Administrador Documenteme y
     # Administrator (Administrador Sede/Compras quedan fuera).
-    context.can_external_close = can_see_all_documenteme(user_roles)
+    context.can_external_close = context.can_see_all
     context.documenteme_backend = get_sync_backend()
 
     bundle = runtime.resolve()
