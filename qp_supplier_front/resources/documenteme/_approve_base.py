@@ -2011,6 +2011,41 @@ def get_nc_devolution_excess(doc, data=None):
     return excess_message(excess)
 
 
+def split_approvable(doc_names):
+    """Separa la seleccion en facturas aprobables y rechazadas (a revertir).
+
+    Una factura en estado "R" no se puede aprobar: el flujo por lote la omite
+    y el front informa que primero debe revertirse. Las demas se dejan pasar
+    al core para que aplique sus bloqueos habituales (BCC/PA/PR/A/FE).
+
+    Retorna (approvable_docs, skipped): approvable_docs trae name/nvfac_nume/
+    nvfac_esta para que el front pueda informar cuales se aprobaran; skipped
+    incluye name/nvfac_nume/state/reason de las rechazadas.
+    """
+    components = runtime.resolve()
+    cb = components.get("approve_callbacks") or {}
+    get_docs_fn = cb.get("get_docs_fn", get_docs)
+    docs = get_docs_fn(doc_names)
+    approvable = []
+    skipped = []
+    for doc in (docs or []):
+        state = doc.get("nvfac_esta")
+        if state == "R":
+            skipped.append({
+                "name": doc.get("name"),
+                "nvfac_nume": doc.get("nvfac_nume"),
+                "state": state,
+                "reason": "La factura esta rechazada; primero debe revertirse",
+            })
+            continue
+        approvable.append({
+            "name": doc.get("name"),
+            "nvfac_nume": doc.get("nvfac_nume"),
+            "nvfac_esta": state,
+        })
+    return approvable, skipped
+
+
 def collect_document_violations(doc_names, backend="BC"):
     """Advertencias de aprobacion automatica por factura (pre-validacion).
 
@@ -2222,15 +2257,27 @@ def run_approve(doc_names_raw, send_request_fn=None, force=False, backend="BC"):
         response(403, "No tiene permisos para aprobar facturas")
         return
 
-    selected_receipts = _build_manual_receipt_selection(doc_names, backend=backend)
+    approvable_docs, skipped = split_approvable(doc_names)
+    approvable = [doc.get("name") for doc in approvable_docs]
+    if not approvable:
+        response(
+            400,
+            "Ninguna de las facturas seleccionadas se puede aprobar; las "
+            "rechazadas deben revertirse primero",
+            {"skipped": skipped},
+        )
+        return
+
+    selected_receipts = _build_manual_receipt_selection(approvable, backend=backend)
 
     result = approve_documents_core(
-        doc_names,
+        approvable,
         send_request_fn=send_request_fn,
         force=force,
         selected_receipts=selected_receipts,
         backend=backend,
     )
+    result["skipped"] = skipped
     frappe.db.commit()
 
     errors = result.get("errors") or []

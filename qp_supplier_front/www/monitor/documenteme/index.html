@@ -83,6 +83,10 @@
                         {% endif %}
                         <button type="button" class="btn btn-danger btn-sm rounded" id="reject-document"
                             title="Rechazar">Rechazar</button>
+                        {% if can_revert_rejection %}
+                        <button type="button" class="btn btn-warning btn-sm rounded" id="revert-reject-document"
+                            title="Revertir rechazo">Revertir</button>
+                        {% endif %}
                         <button type="button" class="btn btn-success btn-sm rounded" id="approve-document"
                             data-can-see-all="{{ 1 if can_see_all else 0 }}"
                             title="Aprobar">Aprobar</button>
@@ -139,6 +143,7 @@
 
 {% include "qp_supplier_front/templates/modal/motive.html" %}
 {% include "qp_supplier_front/templates/modal/external_close.html" %}
+{% include "qp_supplier_front/templates/modal/revert_reject.html" %}
 {% include "qp_supplier_front/templates/modal/assign.html" %}
 {% include "qp_supplier_front/templates/modal/timeline.html" %}
 {% include "qp_supplier_front/templates/modal/notifications.html" %}

@@ -119,6 +119,33 @@ $(document).ready(function () {
         $("#assign_invoice_modal").modal("show");
     });
 
+    function batchInvoiceNumbers(items) {
+        return (items || []).map(function (item) {
+            if (typeof item === "string") {
+                return item;
+            }
+            return item.nvfac_nume || item.name || "";
+        }).join(", ");
+    }
+
+    function batchPreviewHtml(title, items, withReason) {
+        if (!items || !items.length) {
+            return "";
+        }
+        var html = "<div><strong>" + title + ":</strong> " + batchInvoiceNumbers(items);
+        if (withReason) {
+            html += "<ul>";
+            items.forEach(function (item) {
+                html += "<li><strong>" + (item.nvfac_nume || item.name || "") +
+                    "</strong>: " + (item.reason || "") + "</li>";
+            });
+            html += "</ul>";
+        } else {
+            html += ".";
+        }
+        return html + "</div>";
+    }
+
     $("#approve-document").on("click", function () {
         var selected = $('tbody input[name="seleccion"]:checked');
         if (selected.length === 0) {
@@ -173,6 +200,16 @@ $(document).ready(function () {
                         $(this).prop("checked", false);
                     });
                 }
+                var skipped = (response.data && response.data.skipped) || [];
+                if (skipped.length > 0) {
+                    var skippedNums = skipped.map(function (item) {
+                        return item.nvfac_nume || item.name;
+                    }).join(", ");
+                    frappe.msgprint(
+                        "No se aprobaron las facturas rechazadas (primero deben revertirse): " +
+                        skippedNums
+                    );
+                }
                 var serverErrors = (response.data && response.data.errors) || [];
                 var pendingSuper = (response.data && response.data.pending_super) || [];
                 if (serverErrors.length > 0 || pendingSuper.length > 0) {
@@ -203,7 +240,10 @@ $(document).ready(function () {
                 return;
             }
 
-            var violations = (response.data && response.data.violations) || [];
+            var data = response.data || {};
+            var violations = data.violations || [];
+            var skipped = data.skipped || [];
+            var approvable = data.approvable || [];
 
             var renderViolations = function (items) {
                 return items.map(function (item) {
@@ -216,13 +256,44 @@ $(document).ready(function () {
                 }).join("");
             };
 
+            var renderSkipped = function (items) {
+                return items.map(function (item) {
+                    return "<li><strong>" + (item.nvfac_nume || item.name || "") +
+                        "</strong>: " + (item.reason || "no se puede aprobar") + "</li>";
+                }).join("");
+            };
+            var skippedNotice = skipped.length > 0
+                ? "<strong>No se realizará ninguna acción sobre estas facturas:</strong><ul>" +
+                    renderSkipped(skipped) + "</ul>"
+                : "";
+            var renderApprovable = function (items) {
+                return items.map(function (item) {
+                    if (typeof item === "string") {
+                        return item;
+                    }
+                    return item.nvfac_nume || item.name || "";
+                }).join(", ");
+            };
+            var approvableNotice = approvable.length > 0
+                ? "<strong>Se aprobarán:</strong> " + renderApprovable(approvable) + ".<br>"
+                : "";
+
             var blocking = violations.filter(function (item) {
                 return item.blocking;
             });
             if (blocking.length > 0) {
                 frappe.msgprint(
                     "No se puede aprobar las siguientes facturas hasta resolver lo indicado:<br><ul>" +
-                    renderViolations(blocking) + "</ul>"
+                    renderViolations(blocking) + "</ul>" + skippedNotice
+                );
+                return;
+            }
+
+            if (approvable.length === 0) {
+                frappe.msgprint(
+                    "Ninguna de las facturas seleccionadas se puede aprobar.<br>" +
+                    skippedNotice +
+                    "Las facturas rechazadas deben revertirse primero."
                 );
                 return;
             }
@@ -230,30 +301,67 @@ $(document).ready(function () {
             var forceable = violations.filter(function (item) {
                 return !item.blocking;
             });
-            if (forceable.length === 0) {
+            if (forceable.length === 0 && skipped.length === 0) {
                 doApprove(false);
                 return;
             }
 
+            var message = approvableNotice;
+            if (forceable.length > 0) {
+                message += "Las siguientes facturas no cumplen las condiciones de aprobación automática:<br><ul>" +
+                    renderViolations(forceable) + "</ul>";
+            }
+            if (skipped.length > 0) {
+                message += skippedNotice +
+                    "Esas facturas no se aprobarán; primero deben revertirse.<br>";
+            }
+            message += "¿Desea continuar con la aprobación de las facturas seleccionadas?";
+
             frappe.confirm(
-                "Las siguientes facturas no cumplen las condiciones de aprobaci&oacute;n autom&aacute;tica:<br><ul>" + renderViolations(forceable) + "</ul>&iquest;Desea continuar con la aprobaci&oacute;n de todas las facturas seleccionadas?",
+                message,
                 function () {
-                    doApprove(true);
+                    doApprove(forceable.length > 0);
                 },
                 function () {
-                    // Cancelar: no se aprueba nada, la selecci&oacute;n queda intacta.
+                    // Cancelar: no se aprueba nada, la selección queda intacta.
                 }
             );
         });
     });
 
     $("#reject-document").on("click", function () {
-        var selected = $('tbody input[name="seleccion"]:checked');
-        if (selected.length === 0) {
+        var docNames = collectSelectedDocNames();
+        if (docNames.length === 0) {
             frappe.msgprint("Seleccione al menos una factura");
             return;
         }
-        $("#reject_invoice_motive").modal("show");
+
+        $("#reject-batch-preview").hide().empty();
+        petition_get_data({
+            doc_names: JSON.stringify(docNames)
+        }, "qp_supplier_front.resources.documenteme.reject.validate", function (response) {
+            if (response.status !== 200) {
+                frappe.msgprint(response.msg);
+                return;
+            }
+
+            var data = response.data || {};
+            var rejectable = data.rejectable || [];
+            var skipped = data.skipped || [];
+
+            if (rejectable.length === 0) {
+                frappe.msgprint(
+                    "Ninguna de las facturas seleccionadas se puede rechazar.<br>" +
+                    batchPreviewHtml("No se rechazarán", skipped, true)
+                );
+                return;
+            }
+
+            var preview = batchPreviewHtml("Se rechazarán", rejectable) +
+                batchPreviewHtml("No se rechazarán", skipped, true);
+            $("#reject-batch-preview").html(preview).show();
+            $("#reject_invoice_motive").modal("show");
+        });
     });
 
     $("#motive_text").on("input", function () {
@@ -1077,11 +1185,10 @@ $(document).ready(function () {
             if (response.status === 200) {
                 $("#motive_text").val("");
                 $("#is_invoice_error").prop("checked", false);
-                var rejectedDocs = (response.data && response.data.rejected) || [];
-                var inProcessDocs = (response.data && response.data.in_process) || [];
                 // Al rechazar tambien se limpia la asignacion: para los roles
                 // restringidos la factura sale de su cola.
                 var canSeeAll = $("#approve-document").attr("data-can-see-all") === "1";
+                var refreshDocs = [];
                 $('tbody input[name="seleccion"]:checked').each(function () {
                     var docName = $(this).val();
                     var $row = $(this).closest("tr");
@@ -1092,20 +1199,22 @@ $(document).ready(function () {
                         }
                         $row.remove();
                     } else {
-                        var $badge = $row.find(".status-badge");
-                        $badge.removeClass("status-open status-ready status-paid status-default status-cancelled status-progress");
-                        if (inProcessDocs.indexOf(docName) !== -1) {
-                            $badge.addClass("status-progress").text("En proceso de rechazo");
-                        } else if (rejectedDocs.indexOf(docName) !== -1) {
-                            $badge.addClass("status-cancelled").text("Rechazada");
-                        } else {
-                            // Respuesta sin desglose (backend previo): conservar
-                            // el comportamiento anterior.
-                            $badge.addClass("status-progress").text("En proceso de rechazo");
-                        }
+                        refreshDocs.push(docName);
                     }
                     $(this).prop("checked", false);
                 });
+                // Re-render desde el servidor: refleja el estado real (PR/R),
+                // bloquea la seleccion y muestra "Revertir rechazo" si aplica.
+                refreshDocs.forEach(function (docName) {
+                    refreshInvoiceRow(docName);
+                });
+                var skipped = (response.data && response.data.skipped) || [];
+                if (skipped.length > 0) {
+                    frappe.msgprint(
+                        "No se rechazaron las facturas seleccionadas:<br>" +
+                        batchPreviewHtml("Omitidas", skipped, true)
+                    );
+                }
             } else {
                 // El motivo queda en el formulario para que el usuario reintente.
                 $("#confirm-reject").prop("disabled", false);
@@ -1216,6 +1325,139 @@ $(document).ready(function () {
             doc_name: docName,
             motive: motive
         }, url, callresponse);
+    });
+
+    // =====================================================================
+    // Revertir rechazos que no viajaron a documenteme (fila o lote)
+    // =====================================================================
+    var revertRejectTargetDoc = null;
+
+    function syncRevertRejectState() {
+        var motive = $("#revert_reject_motive").val().trim();
+        $("#confirm-revert-reject").prop("disabled", motive === "");
+    }
+
+    function resetRevertRejectModal() {
+        revertRejectTargetDoc = null;
+        $("#revert_reject_doc").val("");
+        $("#revert_reject_motive").val("");
+        $("#confirm-revert-reject").prop("disabled", true);
+        $("#revert-reject-invoice").text("-");
+        $("#revert-reject-batch-count").text("0");
+        $("#revert-reject-preview").hide().empty();
+        $("#revert-reject-single").hide();
+        $("#revert-reject-batch").hide();
+    }
+
+    function openRevertRejectSingle($btn) {
+        resetRevertRejectModal();
+        revertRejectTargetDoc = $btn.data("name");
+        $("#revert_reject_doc").val(revertRejectTargetDoc);
+        $("#revert-reject-invoice").text($btn.data("invoice") || "-");
+        $("#revert-reject-single").show();
+        $("#revert_reject_modal").modal("show");
+    }
+
+    function collectSelectedDocNames() {
+        var names = [];
+        $('tbody input[name="seleccion"]:checked').each(function () {
+            names.push($(this).val());
+        });
+        return names;
+    }
+
+    $("#revert_reject_motive").on("input", syncRevertRejectState);
+
+    $(document).on("click", ".btn-control-revert-reject", function (event) {
+        event.stopPropagation();
+        openRevertRejectSingle($(this));
+    });
+
+    $("#revert-reject-document").on("click", function () {
+        var selected = collectSelectedDocNames();
+        if (selected.length === 0) {
+            frappe.msgprint("Seleccione al menos una factura");
+            return;
+        }
+
+        petition_get_data({
+            doc_names: JSON.stringify(selected)
+        }, "qp_supplier_front.resources.documenteme.revert_reject.validate", function (response) {
+            if (response.status !== 200) {
+                frappe.msgprint(response.msg);
+                return;
+            }
+
+            var data = response.data || {};
+            var revertible = data.revertible || [];
+            var skipped = data.skipped || [];
+
+            if (revertible.length === 0) {
+                frappe.msgprint(
+                    "Ninguna de las facturas seleccionadas se puede revertir.<br>" +
+                    batchPreviewHtml("No se revertirán", skipped, true)
+                );
+                return;
+            }
+
+            resetRevertRejectModal();
+            $("#revert-reject-batch-count").text(revertible.length);
+            $("#revert-reject-batch").show();
+            $("#revert-reject-preview").html(
+                batchPreviewHtml("Se revertirán", revertible) +
+                batchPreviewHtml("No se revertirán", skipped, true)
+            ).show();
+            $("#revert_reject_modal").modal("show");
+        });
+    });
+
+    $("#confirm-revert-reject").on("click", function () {
+        var docNames = revertRejectTargetDoc
+            ? [revertRejectTargetDoc]
+            : collectSelectedDocNames();
+        var motive = $("#revert_reject_motive").val().trim();
+        if (!docNames.length || !motive) {
+            return;
+        }
+
+        $("#confirm-revert-reject").prop("disabled", true);
+        $("#revert_reject_modal").modal("hide");
+
+        var overlayEl = document.getElementById("overlay");
+        var savedOnClick = overlayEl ? overlayEl.onclick : null;
+        if (overlayEl) {
+            overlayEl.onclick = null;
+            overlayEl.style.display = "block";
+        }
+
+        callresponse = (response) => {
+            if (overlayEl) {
+                overlayEl.onclick = savedOnClick;
+                overlayEl.style.display = "none";
+            }
+            frappe.msgprint(response.msg);
+            if (response.status === 200) {
+                var data = response.data || {};
+                var refreshNames = (data.reverted || []).slice();
+                (data.skipped || []).forEach(function (item) {
+                    if (item && item.name) {
+                        refreshNames.push(item.name);
+                    }
+                });
+                if (!refreshNames.length) {
+                    refreshNames = docNames;
+                }
+                refreshNames.forEach(function (name) {
+                    refreshInvoiceRow(name);
+                });
+                $('tbody input[name="seleccion"]').prop("checked", false);
+            }
+        };
+
+        petition_get_data({
+            doc_names: JSON.stringify(docNames),
+            motive: motive
+        }, "qp_supplier_front.resources.documenteme.revert_reject.revert_reject", callresponse);
     });
 
     $("#confirm-assign").on("click", function () {
