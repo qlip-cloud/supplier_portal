@@ -106,15 +106,12 @@ def _apply_simulated_confirmation(result):
 
 
 def _simulated_reversal_notifier(doc, motive):
-    """Reversion BC en simulacion: el servicio externo no existe.
+    """Reversion BC en simulacion: placeholder que solo retorna.
 
-    Se mantiene fail-closed igual que en modo real: la factura creada por
-    nosotros no se revierte hasta que exista el contrato de BC.
+    Igual que en modo real, el aviso externo no existe todavia; el flujo de
+    reversion continua localmente.
     """
-    return {
-        "status": "unavailable",
-        "detail": "Servicio de reversion BC no disponible",
-    }
+    return None
 
 
 def _simulated_bundle():

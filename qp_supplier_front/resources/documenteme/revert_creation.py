@@ -10,9 +10,12 @@ Dos caminos:
 - **local**: la factura quedo en "BCC" porque BC reporto "ya existe" pero no
   hay creacion local (`qp_SP_PurchaseInvoice`/`qp_SP_PurchaseInvoiceBC`).
   No hay nada que reversar en BC: se devuelve a "E" localmente.
-- **requires_bc**: la factura la creamos nosotros. Requiere el servicio de
-  reversion de BC, que aun no existe: fail-closed, no se modifica nada y se
-  informa al usuario. El notificador se inyecta via runtime.
+- **requires_bc**: la factura la creamos nosotros. Tambien se revierte
+  localmente y se desvincula lo derivado; el aviso de reversion a BC se
+  intenta via el notificador (contrato pendiente). La factura queda marcada
+  como "solo accion manual" y el pipeline automatico la ignora.
+
+En ambos casos la factura solo puede aprobarse o rechazarse manualmente.
 
 Roles permitidos: `can_see_all_documenteme` (Administrator y Administrador
 Documenteme). Solo un `BCC` es revertible.
@@ -39,9 +42,9 @@ from qp_supplier_front.services.documenteme_access import (
     can_see_all_documenteme,
 )
 from qp_supplier_front.uses_cases.documenteme.revert_creation import (
+    BC_PENDING_MESSAGE,
     MODE_LOCAL,
     MODE_REQUIRES_BC,
-    UNAVAILABLE_MESSAGE,
     build_created_history_message,
     build_history_message,
     build_local_revert_fields,
@@ -52,8 +55,6 @@ from qp_supplier_front.uses_cases.documenteme.revert_creation import (
 DOCUMENT_DETAIL = "qp_SP_DocumentDetail"
 PURCHASE_INVOICE = "qp_SP_PurchaseInvoice"
 PURCHASE_INVOICE_BC = "qp_SP_PurchaseInvoiceBC"
-
-STATUS_REVERTED = "reverted"
 
 
 def _has_permission(user_roles):
@@ -72,8 +73,11 @@ def _has_creation(doc_name):
     """
     if frappe.db.exists(PURCHASE_INVOICE, doc_name):
         return True
-    return bool(frappe.db.exists(
-        PURCHASE_INVOICE_BC, {"purchase_invoice": doc_name}
+    # Ojo: en esta version de Frappe `db.exists(doctype, dict)` no acepta un
+    # dict de filtros (lo trata como `name` y falla con "'dict' object has no
+    # attribute 'strip'"). Se usa get_value con filtros.
+    return bool(frappe.db.get_value(
+        PURCHASE_INVOICE_BC, {"purchase_invoice": doc_name}, "name"
     ))
 
 
@@ -159,7 +163,7 @@ def preview(doc_name):
         mode = classify_revert(_has_creation(doc.get("name")))
         data = {"mode": mode, "state": doc.get("nvfac_esta")}
         if mode == MODE_REQUIRES_BC:
-            data["message"] = UNAVAILABLE_MESSAGE
+            data["message"] = BC_PENDING_MESSAGE
         response(200, "ok", data)
 
     except Exception as error:
@@ -195,18 +199,11 @@ def revert_creation(doc_name, motive):
         mode = classify_revert(_has_creation(doc.get("name")))
 
         if mode == MODE_REQUIRES_BC:
+            # Paso de notificacion a BC: existe como seam, pero hoy el
+            # adaptador solo retorna. El proceso continua localmente.
             notifier = runtime.resolve().get("reversal_notifier_fn")
-            result = (
-                notifier(doc, motive) if callable(notifier)
-                else {"status": "unavailable"}
-            )
-            if (result or {}).get("status") != STATUS_REVERTED:
-                response(
-                    200,
-                    UNAVAILABLE_MESSAGE,
-                    {"mode": MODE_REQUIRES_BC, "performed": False},
-                )
-                return
+            if callable(notifier):
+                notifier(doc, motive)
 
             old_bc_number = _apply_created_unlink(doc)
             _apply_local_revert(doc)

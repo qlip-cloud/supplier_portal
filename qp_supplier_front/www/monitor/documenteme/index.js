@@ -1461,9 +1461,12 @@ $(document).ready(function () {
     });
 
     // =====================================================================
-    // Revertir la creación en BC (BCC -> E): local o fail-closed
+    // Revertir la creación en BC (BCC -> E). Ambos casos se revierten y la
+    // factura queda solo para aprobación/rechazo manual; si la creamos
+    // nosotros, el aviso a BC queda pendiente.
     // =====================================================================
     var revertCreationTargetDoc = null;
+    var revertCreationMode = null;
 
     function syncRevertCreationState() {
         var motive = $("#revert_creation_motive").val().trim();
@@ -1472,10 +1475,12 @@ $(document).ready(function () {
 
     function resetRevertCreationModal() {
         revertCreationTargetDoc = null;
+        revertCreationMode = null;
         $("#revert_creation_doc").val("");
         $("#revert_creation_motive").val("");
         $("#confirm-revert-creation").prop("disabled", true);
         $("#revert-creation-invoice").text("-");
+        $("#revert-creation-bc-note").hide().text("");
     }
 
     $("#revert_creation_motive").on("input", syncRevertCreationState);
@@ -1492,15 +1497,14 @@ $(document).ready(function () {
                 return;
             }
             var data = response.data || {};
-            if (data.mode === "requires_bc") {
-                frappe.msgprint(
-                    data.message ||
-                    "La reversión de esta factura no está disponible en este momento."
-                );
-                return;
-            }
             resetRevertCreationModal();
             revertCreationTargetDoc = docName;
+            revertCreationMode = data.mode || "local";
+            if (revertCreationMode === "requires_bc") {
+                $("#revert-creation-bc-note")
+                    .text(data.message || "")
+                    .show();
+            }
             $("#revert_creation_doc").val(docName);
             $("#revert-creation-invoice").text($btn.data("invoice") || "-");
             $("#revert_creation_modal").modal("show");

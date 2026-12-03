@@ -12,9 +12,10 @@ Hay dos situaciones distintas:
   `qp_SP_PurchaseInvoiceBC`. BC no tiene nada que reversar: la factura se
   devuelve a "E" localmente y queda lista para el reintento.
 - **requires_bc**: la factura la creamos nosotros (hay PI y/o PIBC con su
-  numero BC). Para revertirla hay que pedirle a BC que revierta el documento.
-  Ese servicio aun no esta disponible: la accion es fail-closed y no toca
-  nada.
+  numero BC). Tambien se revierte localmente y se desvincula lo derivado; el
+  aviso de reversion a BC se intenta via el notificador (contrato pendiente).
+  La factura queda marcada como "solo accion manual": no participa de la
+  aprobacion ni del rechazo automaticos.
 
 Sin imports a Frappe: funciones puras y testables en aislamiento.
 """
@@ -25,9 +26,10 @@ STATE_REVERTED = "E"
 MODE_LOCAL = "local"
 MODE_REQUIRES_BC = "requires_bc"
 
-UNAVAILABLE_MESSAGE = (
-    "La reversion de esta factura requiere notificar a BC y ese servicio "
-    "todavia no esta disponible. La factura no fue modificada."
+BC_PENDING_MESSAGE = (
+    "Esta factura fue creada por nosotros en BC. Se revertira localmente y "
+    "quedara solo para aprobacion o rechazo manual; el aviso de reversion a "
+    "BC queda pendiente hasta que el servicio este disponible."
 )
 
 
@@ -71,7 +73,26 @@ def build_local_revert_fields():
         "qp_event_pending_code": None,
         "qp_event_next_at": None,
         "qp_event_attempts": 0,
+        # Tras una reversion la factura solo se aprueba o rechaza manualmente:
+        # el pipeline automatico la ignora hasta que un usuario la resuelva.
+        "qp_reverted_manual_only": 1,
     }
+
+
+def is_manual_only(doc):
+    """True si la factura fue revertida y exige accion manual.
+
+    Los flujos automaticos (promocion a V, auto-aprobacion y auto-rechazo)
+    deben ignorarla. Acepta 0/1, bool o strings por el facade de memoria.
+    """
+    if not hasattr(doc, "get"):
+        return False
+    value = doc.get("qp_reverted_manual_only")
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return value.strip().lower() not in ("", "0", "false", "none")
+    return bool(value)
 
 
 def build_history_message(motive):
@@ -82,12 +103,21 @@ def build_history_message(motive):
     ).format(_clean_motive(motive))
 
 
-def build_created_history_message(old_bc_number, motive):
-    """Entrada de historial para la reversion con documento BC desvinculado."""
+def build_created_history_message(old_bc_number, motive, bc_notified=False):
+    """Entrada de historial para la reversion con documento BC desvinculado.
+
+    Si el notificador de BC aun no esta disponible se deja constancia de que
+    el aviso quedo pendiente; la factura ya se revirtio localmente igual.
+    """
+    status = (
+        "Aviso a BC: notificado."
+        if bc_notified
+        else "Aviso a BC: pendiente (servicio no disponible)."
+    )
     return (
         "Factura revertida manualmente de Creada en BC a Registrado "
-        "(documento BC {} desvinculado). Motivo: {}"
-    ).format(old_bc_number or "-", _clean_motive(motive))
+        "(documento BC {} desvinculado). Motivo: {}. {}"
+    ).format(old_bc_number or "-", _clean_motive(motive), status)
 
 
 def build_created_unlink_plan(old_bc_number, invoice_exists, pibc_names):

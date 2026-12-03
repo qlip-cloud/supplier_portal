@@ -68,7 +68,9 @@ class TestFlowEndToEnd(unittest.TestCase):
         with patch.object(_approve_base, "frappe", frappe_mock), \
              patch.object(_approve_base, "resolve_open_alerts"):
             _approve_base.mark_registered(doc, "123")
-        self.assertEqual(frappe_mock.db.set_value.call_args[0][3], "BCC")
+        frappe_mock.db.set_value.assert_any_call(
+            "qp_SP_DocumentDetail", "FAC001", "nvfac_esta", "BCC"
+        )
 
     def test_mark_registered_limpia_la_asignacion(self):
         frappe_mock = MagicMock()

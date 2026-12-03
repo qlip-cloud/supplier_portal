@@ -1439,7 +1439,10 @@ def mark_registered(doc, doc_number):
     from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
         RealTimelineAdapter,
     )
-    RealTimelineAdapter(frappe_module=frappe).set_state(doc.get("name"), "BCC")
+    RealTimelineAdapter(frappe_module=frappe).set_state(
+        doc.get("name"), "BCC",
+        extra_fields={"qp_reverted_manual_only": 0},
+    )
     doc["nvfac_esta"] = "BCC"
     resolve_open_alerts(doc.get("name"))
     clear_document_assignment(doc)
@@ -1535,7 +1538,10 @@ def mark_duplicate_registered(doc, error, now):
     from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
         RealTimelineAdapter,
     )
-    RealTimelineAdapter(frappe_module=frappe).set_state(doc.get("name"), "BCC")
+    RealTimelineAdapter(frappe_module=frappe).set_state(
+        doc.get("name"), "BCC",
+        extra_fields={"qp_reverted_manual_only": 0},
+    )
     doc["nvfac_esta"] = "BCC"
     resolve_open_alerts(doc.get("name"))
     clear_document_assignment(doc)
