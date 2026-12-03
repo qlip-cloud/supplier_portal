@@ -21,9 +21,11 @@ from qp_supplier_front.uses_cases.documenteme.notification_state import (
     is_final,
     normalize,
 )
+from qp_supplier_front.uses_cases.documenteme.revert_common import (
+    build_revert_to_analysis_fields,
+)
 
 STATE_REJECTED = "R"
-STATE_REVERTED = "E"
 
 
 def _has_event_sequence(value):
@@ -75,13 +77,7 @@ def build_revert_fields():
     dejar un job pendiente). El motivo del rechazo (`qp_motive`) se conserva
     como auditoria; el motivo del revert va al historial.
     """
-    return {
-        "nvfac_esta": STATE_REVERTED,
-        "qp_is_event_completed": 0,
+    return build_revert_to_analysis_fields({
         "qp_reject_orig_state": None,
         "qp_reject_is_invoice_error": 0,
-        "qp_event_sequence": None,
-        "qp_event_pending_code": None,
-        "qp_event_next_at": None,
-        "qp_event_attempts": 0,
-    }
+    })
