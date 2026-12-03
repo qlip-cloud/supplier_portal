@@ -14,10 +14,14 @@
                 </p>
                 <div class="alert alert-warning" style="font-size:12px">
                     La factura volverá al estado <strong>Registrado (E)</strong> y
-                    quedará disponible para volver a enviarse. Se conserva toda la
-                    traza (alertas, eventos e historial) y se registra en el
-                    historial quién hizo la reversión y con qué motivo.
+                    quedará habilitada <strong>solo para aprobación o rechazo
+                    manual</strong>: el reenvío y el rechazo automáticos quedan
+                    deshabilitados. Se conserva toda la traza (alertas, eventos e
+                    historial) y se registra en el historial quién hizo la
+                    reversión y con qué motivo.
                 </div>
+                <div class="alert alert-info" id="revert-creation-bc-note"
+                    style="display:none;font-size:12px"></div>
                 <div class="form-group">
                     <label for="revert_creation_motive">Indique el motivo *</label>
                     <textarea class="form-control" id="revert_creation_motive" rows="3"></textarea>

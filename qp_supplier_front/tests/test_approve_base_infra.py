@@ -76,8 +76,11 @@ class TestMarkDuplicateRegistered(unittest.TestCase):
         mocks = self._patched(frappe_mock)
         infra.mark_duplicate_registered(doc, self.ERROR, self.NOW)
 
-        frappe_mock.db.set_value.assert_called_once_with(
+        frappe_mock.db.set_value.assert_any_call(
             "qp_SP_DocumentDetail", "DOC1", "nvfac_esta", "BCC"
+        )
+        frappe_mock.db.set_value.assert_any_call(
+            "qp_SP_DocumentDetail", "DOC1", {"qp_reverted_manual_only": 0}
         )
         self.assertEqual(doc["nvfac_esta"], "BCC")
         mocks["resolve_open_alerts"].assert_called_once_with("DOC1")

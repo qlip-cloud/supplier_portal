@@ -12,7 +12,8 @@ Casos cubiertos:
 - Clasificacion local (sin PI/PIBC) vs requires_bc (con PI o PIBC).
 - Solo BCC es revertible.
 - Reversion local: campos a E, limpieza de eventos, historial con motivo.
-- Fail-closed: requires_bc no modifica nada y responde "no disponible".
+- Reversion creada por nosotros: desvincula y queda solo manual; el aviso
+  a BC es un placeholder que solo retorna (pendiente) y el flujo continua.
 - Permisos y motivo obligatorio.
 
 Frappe se inyecta como mock (sin base de datos), mismo patron que
@@ -38,15 +39,16 @@ sys.modules["frappe"].whitelist = lambda *a, **k: (lambda fn: fn)
 sys.modules.setdefault("requests", MagicMock())
 
 from qp_supplier_front.uses_cases.documenteme.revert_creation import (  # noqa: E402
+    BC_PENDING_MESSAGE,
     MODE_LOCAL,
     MODE_REQUIRES_BC,
-    UNAVAILABLE_MESSAGE,
     build_created_history_message,
     build_created_unlink_plan,
     build_history_message,
     build_local_revert_fields,
     can_offer_revert,
     classify_revert,
+    is_manual_only,
     revert_skip_reason,
 )
 from qp_supplier_front.resources.documenteme import revert_creation as resource  # noqa: E402
@@ -78,12 +80,27 @@ class TestPureCore(unittest.TestCase):
         self.assertIsNone(fields["qp_event_pending_code"])
         self.assertIsNone(fields["qp_event_next_at"])
         self.assertEqual(fields["qp_event_attempts"], 0)
+        self.assertEqual(fields["qp_reverted_manual_only"], 1)
+
+    def test_is_manual_only(self):
+        self.assertTrue(is_manual_only({"qp_reverted_manual_only": 1}))
+        self.assertTrue(is_manual_only({"qp_reverted_manual_only": True}))
+        self.assertFalse(is_manual_only({"qp_reverted_manual_only": 0}))
+        self.assertFalse(is_manual_only({"qp_reverted_manual_only": "0"}))
+        self.assertFalse(is_manual_only({}))
+        self.assertFalse(is_manual_only(None))
+        self.assertFalse(is_manual_only("no-dict"))
 
     def test_mensajes_de_historial(self):
         self.assertIn("Motivo: se reprocesa", build_history_message("se reprocesa"))
         message = build_created_history_message("0045130", "reversion BC")
         self.assertIn("0045130", message)
         self.assertIn("Motivo: reversion BC", message)
+        self.assertIn("pendiente", message)
+        notified = build_created_history_message(
+            "0045130", "reversion BC", bc_notified=True
+        )
+        self.assertIn("notificado", notified)
 
     def test_plan_de_desvinculacion(self):
         plan = build_created_unlink_plan("0045130", True, ["0045130"])
@@ -136,6 +153,20 @@ class TestRevertCreationResource(unittest.TestCase):
             patch.object(resource, "clear_document_assignment"),
         )
 
+    def test_has_creation_usa_get_value_para_el_filtro(self):
+        # Regresión: en esta version de Frappe `db.exists(doctype, dict)` no
+        # acepta filtros y falla con "'dict' object has no attribute 'strip'".
+        def _exists(dt, dn=None, cache=False):
+            if isinstance(dn, dict):
+                raise AttributeError("'dict' object has no attribute 'strip'")
+            return None
+
+        frappe.db.exists.side_effect = _exists
+        frappe.db.get_value.return_value = "PIBC1"
+        self.assertTrue(resource._has_creation("D1"))
+        frappe.db.get_value.return_value = None
+        self.assertFalse(resource._has_creation("D1"))
+
     def test_preview_local(self):
         with patch.object(resource, "response") as response:
             resource.preview("D1")
@@ -149,7 +180,7 @@ class TestRevertCreationResource(unittest.TestCase):
         self.assertEqual(response.call_args[0][0], 200)
         data = response.call_args[0][2]
         self.assertEqual(data["mode"], MODE_REQUIRES_BC)
-        self.assertEqual(data["message"], UNAVAILABLE_MESSAGE)
+        self.assertEqual(data["message"], BC_PENDING_MESSAGE)
 
     def test_revierte_local_a_e(self):
         r1, r2, r3 = self._patched()
@@ -165,39 +196,25 @@ class TestRevertCreationResource(unittest.TestCase):
         self.assertEqual(response.call_args[0][0], 200)
         self.assertTrue(response.call_args[0][2]["performed"])
 
-    def test_requires_bc_falla_cerrado(self):
-        frappe.db.exists.return_value = "PI1"
-        r1, r2, r3 = self._patched()
-        with patch.object(resource.runtime, "resolve") as resolve, r1 as response, r2, r3:
-            resolve.return_value = {
-                "reversal_notifier_fn": lambda doc, motive: {
-                    "status": "unavailable"
-                }
-            }
-            resource.revert_creation("D1", "motivo")
-        self.assertFalse(self.doc.saved)
-        self.assertEqual(response.call_args[0][0], 200)
-        self.assertFalse(response.call_args[0][2]["performed"])
-        self.assertEqual(response.call_args[0][1], UNAVAILABLE_MESSAGE)
-
-    def test_requires_bc_con_notificador_disponible_revierte(self):
+    def test_requires_bc_sin_servicio_revierte_local(self):
         frappe.db.exists.return_value = "PI1"
         r1, r2, r3 = self._patched()
         with patch.object(resource.runtime, "resolve") as resolve, \
                 patch.object(resource, "_apply_created_unlink", return_value="0045130") as unlink, \
                 r1 as response, r2 as timeline, r3:
+            # El notificador placeholder solo retorna: el proceso continua.
             resolve.return_value = {
-                "reversal_notifier_fn": lambda doc, motive: {
-                    "status": "reverted"
-                }
+                "reversal_notifier_fn": lambda doc, motive: None
             }
             resource.revert_creation("D1", "motivo")
         unlink.assert_called_once()
         self.assertTrue(self.doc.saved)
         self.assertEqual(self.doc.nvfac_esta, "E")
+        self.assertEqual(self.doc.qp_reverted_manual_only, 1)
         timeline.return_value.add_assignment.assert_called_once()
         self.assertEqual(response.call_args[0][0], 200)
         self.assertTrue(response.call_args[0][2]["performed"])
+        self.assertNotIn("bc_notified", response.call_args[0][2])
 
     def test_apply_created_unlink_desvincula_sin_borrar(self):
         self.doc = _FakeDoc()
@@ -223,13 +240,17 @@ class TestRevertCreationResource(unittest.TestCase):
             None,
         )
 
-    def test_requires_bc_no_llama_notificador_si_no_puede(self):
+    def test_requires_bc_sin_notificador_inyectado_revierte_local(self):
         frappe.db.exists.return_value = "PI1"
+        r1, r2, r3 = self._patched()
         with patch.object(resource.runtime, "resolve") as resolve, \
-                patch.object(resource, "response"):
+                r1 as response, r2, r3:
             resolve.return_value = {}
             resource.revert_creation("D1", "motivo")
-        self.assertFalse(self.doc.saved)
+        self.assertTrue(self.doc.saved)
+        self.assertEqual(self.doc.nvfac_esta, "E")
+        self.assertEqual(response.call_args[0][0], 200)
+        self.assertTrue(response.call_args[0][2]["performed"])
 
     def test_exige_motivo(self):
         with patch.object(resource, "response") as response:

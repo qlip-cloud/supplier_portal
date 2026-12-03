@@ -184,6 +184,9 @@ def get_candidates(doc_names=None):
     from qp_supplier_front.uses_cases.documenteme.notification_state import (
         is_pending_ueve,
     )
+    from qp_supplier_front.uses_cases.documenteme.revert_creation import (
+        is_manual_only,
+    )
 
     filters = {
         "nvfac_esta": ["in", list(REJECT_PENDING_STATES)],
@@ -204,6 +207,7 @@ def get_candidates(doc_names=None):
             "nvfac_cont",
             "nvfac_conv",
             "nvtip_docu",
+            "qp_reverted_manual_only",
         ],
     )
 
@@ -214,6 +218,7 @@ def get_candidates(doc_names=None):
         doc for doc in docs
         if is_pending_ueve(doc.get("nvfac_ueve"))
         and doc.get("nvfac_nume") not in claimed
+        and not is_manual_only(doc)
     ]
 
 
