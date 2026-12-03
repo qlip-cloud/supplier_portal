@@ -37,9 +37,12 @@ from qp_supplier_front.resources.documenteme import runtime
 from qp_supplier_front.resources.documenteme._approve_base import (
     clear_document_assignment,
 )
+from qp_supplier_front.resources.documenteme.revert_common import (
+    has_revert_permission,
+)
 from qp_supplier_front.resources.response import handler as response
-from qp_supplier_front.services.documenteme_access import (
-    can_see_all_documenteme,
+from qp_supplier_front.uses_cases.documenteme.revert_common import (
+    clean_motive,
 )
 from qp_supplier_front.uses_cases.documenteme.revert_creation import (
     BC_PENDING_MESSAGE,
@@ -58,11 +61,11 @@ PURCHASE_INVOICE_BC = "qp_SP_PurchaseInvoiceBC"
 
 
 def _has_permission(user_roles):
-    return can_see_all_documenteme(user_roles)
+    return has_revert_permission(user_roles)
 
 
 def _clean_motive(motive):
-    return str(motive or "").strip()
+    return clean_motive(motive)
 
 
 def _has_creation(doc_name):

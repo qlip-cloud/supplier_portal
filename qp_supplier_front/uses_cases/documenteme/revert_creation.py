@@ -20,8 +20,12 @@ Hay dos situaciones distintas:
 Sin imports a Frappe: funciones puras y testables en aislamiento.
 """
 
+from qp_supplier_front.uses_cases.documenteme.revert_common import (
+    build_revert_to_analysis_fields,
+    clean_motive,
+)
+
 STATE_CREATED_BC = "BCC"
-STATE_REVERTED = "E"
 
 MODE_LOCAL = "local"
 MODE_REQUIRES_BC = "requires_bc"
@@ -66,17 +70,11 @@ def build_local_revert_fields():
     el indicador de eventos completados. No toca alertas, timeline, event
     logs ni ningun otro registro de la traza.
     """
-    return {
-        "nvfac_esta": STATE_REVERTED,
-        "qp_is_event_completed": 0,
-        "qp_event_sequence": None,
-        "qp_event_pending_code": None,
-        "qp_event_next_at": None,
-        "qp_event_attempts": 0,
+    return build_revert_to_analysis_fields({
         # Tras una reversion la factura solo se aprueba o rechaza manualmente:
         # el pipeline automatico la ignora hasta que un usuario la resuelva.
         "qp_reverted_manual_only": 1,
-    }
+    })
 
 
 def is_manual_only(doc):
@@ -100,7 +98,7 @@ def build_history_message(motive):
     return (
         "Factura revertida manualmente de Creada en BC a Registrado. "
         "Motivo: {}"
-    ).format(_clean_motive(motive))
+    ).format(clean_motive(motive))
 
 
 def build_created_history_message(old_bc_number, motive, bc_notified=False):
@@ -117,7 +115,7 @@ def build_created_history_message(old_bc_number, motive, bc_notified=False):
     return (
         "Factura revertida manualmente de Creada en BC a Registrado "
         "(documento BC {} desvinculado). Motivo: {}. {}"
-    ).format(old_bc_number or "-", _clean_motive(motive), status)
+    ).format(old_bc_number or "-", clean_motive(motive), status)
 
 
 def build_created_unlink_plan(old_bc_number, invoice_exists, pibc_names):
@@ -133,7 +131,3 @@ def build_created_unlink_plan(old_bc_number, invoice_exists, pibc_names):
         "unlink_invoice": bool(invoice_exists),
         "unlink_pibc": list(pibc_names or []),
     }
-
-
-def _clean_motive(motive):
-    return str(motive or "").strip()
