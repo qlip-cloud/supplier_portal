@@ -11,6 +11,7 @@ from qp_supplier_front.services.role_resolver import get_active_role
 from qp_supplier_front.services.enrich_document_list import enrich_document_list
 from qp_supplier_front.services.auto_approve_state import is_processing
 from qp_supplier_front.services.documenteme_access import (
+    can_assign_bc_invoices,
     can_reassign_documenteme,
     can_see_all_documenteme,
     get_assigned_sync_lines_filters,
@@ -54,6 +55,9 @@ def get_context(context):
     context.is_administrator = frappe.session.user == "Administrator"
     context.is_sede_documenteme = is_sede_documenteme(user_roles)
     context.can_reassign = can_reassign_documenteme(user_roles)
+    # Las facturas creadas en BC (BCC) solo las puede marcar para asignar un
+    # rol con vision total (Administrator / Administrador Documenteme).
+    context.can_assign_bc = can_assign_bc_invoices(user_roles)
     # Vision total: Administrador Documenteme y Administrator. Tras aprobar,
     # la factura queda sin asignacion y deja de verse para los roles
     # restringidos (Sede/Compras).
@@ -64,6 +68,9 @@ def get_context(context):
     # Revertir un rechazo que no viajo a documenteme: misma vision total que
     # el cierre externo (Administrador Documenteme / Administrator).
     context.can_revert_rejection = context.can_see_all
+    # Revertir una creacion en BC (BCC -> E): misma vision total que el cierre
+    # externo (Administrador Documenteme / Administrator).
+    context.can_revert_creation = context.can_see_all
     context.documenteme_backend = get_sync_backend()
 
     bundle = runtime.resolve()

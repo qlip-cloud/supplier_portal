@@ -1,0 +1,292 @@
+# -*- coding: utf-8 -*-
+"""
+test_revert_creation.py
+=======================
+Pruebas de la reversion de una factura creada en BC (BCC -> E) desde la vista
+documenteme:
+
+- Nucleo puro: `uses_cases/documenteme/revert_creation.py`.
+- Endpoint: `resources/documenteme/revert_creation.py`.
+
+Casos cubiertos:
+- Clasificacion local (sin PI/PIBC) vs requires_bc (con PI o PIBC).
+- Solo BCC es revertible.
+- Reversion local: campos a E, limpieza de eventos, historial con motivo.
+- Reversion creada por nosotros: desvincula y queda solo manual; el aviso
+  a BC es un placeholder que solo retorna (pendiente) y el flujo continua.
+- Permisos y motivo obligatorio.
+
+Frappe se inyecta como mock (sin base de datos), mismo patron que
+`test_revert_reject.py`.
+Ejecutar con: python -m pytest qp_supplier_front/tests/test_revert_creation.py -v
+"""
+import sys
+import unittest
+from unittest.mock import MagicMock, patch
+
+_sys_mods_saved = {}
+for _module_name in (
+    "frappe",
+    "frappe.utils",
+    "frappe.model",
+    "frappe.model.document",
+):
+    _sys_mods_saved[_module_name] = sys.modules.get(_module_name)
+    sys.modules[_module_name] = MagicMock()
+
+# @frappe.whitelist() debe ser decorador identidad para invocar el endpoint.
+sys.modules["frappe"].whitelist = lambda *a, **k: (lambda fn: fn)
+sys.modules.setdefault("requests", MagicMock())
+
+from qp_supplier_front.uses_cases.documenteme.revert_creation import (  # noqa: E402
+    BC_PENDING_MESSAGE,
+    MODE_LOCAL,
+    MODE_REQUIRES_BC,
+    build_created_history_message,
+    build_created_unlink_plan,
+    build_history_message,
+    build_local_revert_fields,
+    can_offer_revert,
+    classify_revert,
+    is_manual_only,
+    revert_skip_reason,
+)
+from qp_supplier_front.resources.documenteme import revert_creation as resource  # noqa: E402
+
+frappe = sys.modules["frappe"]
+
+
+class TestPureCore(unittest.TestCase):
+
+    def test_solo_bcc_es_revertible(self):
+        self.assertTrue(can_offer_revert("BCC"))
+        for state in ("E", "V", "A", "R", "PA", "PR", "FE", "", None):
+            self.assertFalse(can_offer_revert(state), state)
+
+    def test_skip_reason(self):
+        self.assertEqual(revert_skip_reason("BCC"), "")
+        self.assertIn("no esta creada", revert_skip_reason("E"))
+        self.assertIn("no esta creada", revert_skip_reason(None))
+
+    def test_clasificacion(self):
+        self.assertEqual(classify_revert(False), MODE_LOCAL)
+        self.assertEqual(classify_revert(True), MODE_REQUIRES_BC)
+
+    def test_local_revert_fields(self):
+        fields = build_local_revert_fields()
+        self.assertEqual(fields["nvfac_esta"], "E")
+        self.assertEqual(fields["qp_is_event_completed"], 0)
+        self.assertIsNone(fields["qp_event_sequence"])
+        self.assertIsNone(fields["qp_event_pending_code"])
+        self.assertIsNone(fields["qp_event_next_at"])
+        self.assertEqual(fields["qp_event_attempts"], 0)
+        self.assertEqual(fields["qp_reverted_manual_only"], 1)
+
+    def test_is_manual_only(self):
+        self.assertTrue(is_manual_only({"qp_reverted_manual_only": 1}))
+        self.assertTrue(is_manual_only({"qp_reverted_manual_only": True}))
+        self.assertFalse(is_manual_only({"qp_reverted_manual_only": 0}))
+        self.assertFalse(is_manual_only({"qp_reverted_manual_only": "0"}))
+        self.assertFalse(is_manual_only({}))
+        self.assertFalse(is_manual_only(None))
+        self.assertFalse(is_manual_only("no-dict"))
+
+    def test_mensajes_de_historial(self):
+        self.assertIn("Motivo: se reprocesa", build_history_message("se reprocesa"))
+        message = build_created_history_message("0045130", "reversion BC")
+        self.assertIn("0045130", message)
+        self.assertIn("Motivo: reversion BC", message)
+        self.assertIn("pendiente", message)
+        notified = build_created_history_message(
+            "0045130", "reversion BC", bc_notified=True
+        )
+        self.assertIn("notificado", notified)
+
+    def test_plan_de_desvinculacion(self):
+        plan = build_created_unlink_plan("0045130", True, ["0045130"])
+        self.assertEqual(plan["old_bc_number"], "0045130")
+        self.assertTrue(plan["unlink_invoice"])
+        self.assertEqual(plan["unlink_pibc"], ["0045130"])
+
+
+class _FakeDoc(object):
+
+    def __init__(self, state="BCC", name="D1", nume="FVEC1"):
+        self.doctype = "qp_SP_DocumentDetail"
+        self.name = name
+        self.nvfac_esta = state
+        self.nvfac_nume = nume
+        self.document_sync_line = nume
+        self.qp_event_sequence = "A"
+        self.qp_event_pending_code = "030"
+        self.qp_event_next_at = "2026-01-01 00:00:00"
+        self.qp_event_attempts = 3
+        self.qp_is_event_completed = 1
+        self.saved = False
+
+    def get(self, key, default=None):
+        return getattr(self, key, default)
+
+    def save(self):
+        self.saved = True
+
+
+class TestRevertCreationResource(unittest.TestCase):
+
+    def setUp(self):
+        frappe.reset_mock()
+        frappe.get_doc.side_effect = None
+        frappe.session.user = "admin@x.com"
+        frappe.get_roles.return_value = ["Administrador Documenteme"]
+        # reset_mock no limpia side_effect/return_value de los mocks anidados.
+        frappe.db.exists.side_effect = None
+        frappe.db.exists.return_value = None
+        frappe.db.get_value.return_value = None
+        frappe.get_all.return_value = []
+        self.doc = _FakeDoc()
+        frappe.get_doc.return_value = self.doc
+
+    def _patched(self):
+        return (
+            patch.object(resource, "response"),
+            patch.object(resource, "RealTimelineAdapter"),
+            patch.object(resource, "clear_document_assignment"),
+        )
+
+    def test_has_creation_usa_get_value_para_el_filtro(self):
+        # Regresión: en esta version de Frappe `db.exists(doctype, dict)` no
+        # acepta filtros y falla con "'dict' object has no attribute 'strip'".
+        def _exists(dt, dn=None, cache=False):
+            if isinstance(dn, dict):
+                raise AttributeError("'dict' object has no attribute 'strip'")
+            return None
+
+        frappe.db.exists.side_effect = _exists
+        frappe.db.get_value.return_value = "PIBC1"
+        self.assertTrue(resource._has_creation("D1"))
+        frappe.db.get_value.return_value = None
+        self.assertFalse(resource._has_creation("D1"))
+
+    def test_preview_local(self):
+        with patch.object(resource, "response") as response:
+            resource.preview("D1")
+        self.assertEqual(response.call_args[0][0], 200)
+        self.assertEqual(response.call_args[0][2]["mode"], MODE_LOCAL)
+
+    def test_preview_requiere_bc(self):
+        frappe.db.exists.return_value = "PI1"
+        with patch.object(resource, "response") as response:
+            resource.preview("D1")
+        self.assertEqual(response.call_args[0][0], 200)
+        data = response.call_args[0][2]
+        self.assertEqual(data["mode"], MODE_REQUIRES_BC)
+        self.assertEqual(data["message"], BC_PENDING_MESSAGE)
+
+    def test_revierte_local_a_e(self):
+        r1, r2, r3 = self._patched()
+        with r1 as response, r2 as timeline, r3 as clear:
+            resource.revert_creation("D1", "se reprocesa")
+        self.assertEqual(self.doc.nvfac_esta, "E")
+        self.assertEqual(self.doc.qp_is_event_completed, 0)
+        self.assertIsNone(self.doc.qp_event_sequence)
+        self.assertIsNone(self.doc.qp_event_next_at)
+        self.assertTrue(self.doc.saved)
+        timeline.return_value.add_assignment.assert_called_once()
+        clear.assert_called_once()
+        self.assertEqual(response.call_args[0][0], 200)
+        self.assertTrue(response.call_args[0][2]["performed"])
+
+    def test_requires_bc_sin_servicio_revierte_local(self):
+        frappe.db.exists.return_value = "PI1"
+        r1, r2, r3 = self._patched()
+        with patch.object(resource.runtime, "resolve") as resolve, \
+                patch.object(resource, "_apply_created_unlink", return_value="0045130") as unlink, \
+                r1 as response, r2 as timeline, r3:
+            # El notificador placeholder solo retorna: el proceso continua.
+            resolve.return_value = {
+                "reversal_notifier_fn": lambda doc, motive: None
+            }
+            resource.revert_creation("D1", "motivo")
+        unlink.assert_called_once()
+        self.assertTrue(self.doc.saved)
+        self.assertEqual(self.doc.nvfac_esta, "E")
+        self.assertEqual(self.doc.qp_reverted_manual_only, 1)
+        timeline.return_value.add_assignment.assert_called_once()
+        self.assertEqual(response.call_args[0][0], 200)
+        self.assertTrue(response.call_args[0][2]["performed"])
+        self.assertNotIn("bc_notified", response.call_args[0][2])
+
+    def test_apply_created_unlink_desvincula_sin_borrar(self):
+        self.doc = _FakeDoc()
+        frappe.db.exists.side_effect = [True]
+        frappe.db.get_value.return_value = "0045130"
+        frappe.get_all.return_value = ["0045130"]
+        with patch.object(
+                resource, "claimed_receipt_names", return_value=["R1"]
+        ) as claimed, patch.object(resource, "release_receipts") as release:
+            old_number = resource._apply_created_unlink(self.doc)
+        self.assertEqual(old_number, "0045130")
+        claimed.assert_called_once()
+        release.assert_called_once()
+        frappe.db.set_value.assert_any_call(
+            "qp_SP_PurchaseInvoice",
+            "D1",
+            {"invoice_id": None, "confirmation_id": None},
+        )
+        frappe.db.set_value.assert_any_call(
+            "qp_SP_PurchaseInvoiceBC",
+            "0045130",
+            "purchase_invoice",
+            None,
+        )
+
+    def test_requires_bc_sin_notificador_inyectado_revierte_local(self):
+        frappe.db.exists.return_value = "PI1"
+        r1, r2, r3 = self._patched()
+        with patch.object(resource.runtime, "resolve") as resolve, \
+                r1 as response, r2, r3:
+            resolve.return_value = {}
+            resource.revert_creation("D1", "motivo")
+        self.assertTrue(self.doc.saved)
+        self.assertEqual(self.doc.nvfac_esta, "E")
+        self.assertEqual(response.call_args[0][0], 200)
+        self.assertTrue(response.call_args[0][2]["performed"])
+
+    def test_exige_motivo(self):
+        with patch.object(resource, "response") as response:
+            resource.revert_creation("D1", "   ")
+        self.assertEqual(response.call_args[0][0], 400)
+        self.assertFalse(self.doc.saved)
+
+    def test_bloquea_estado_no_bcc(self):
+        self.doc.nvfac_esta = "E"
+        with patch.object(resource, "response") as response:
+            resource.revert_creation("D1", "motivo")
+        self.assertEqual(response.call_args[0][0], 400)
+        self.assertFalse(self.doc.saved)
+
+    def test_permite_administrator_y_admin_documenteme(self):
+        for roles in (["Administrator"], ["Administrador Documenteme"]):
+            frappe.get_roles.return_value = roles
+            self.doc = _FakeDoc()
+            frappe.get_doc.return_value = self.doc
+            r1, r2, r3 = self._patched()
+            with r1 as response, r2, r3:
+                resource.revert_creation("D1", "motivo")
+            self.assertEqual(response.call_args[0][0], 200, roles)
+            self.assertTrue(self.doc.saved, roles)
+
+    def test_rechaza_sede_y_compras(self):
+        for roles in (
+            ["Administrador Sede Documenteme"],
+            ["Administrador Compras Documenteme"],
+        ):
+            frappe.get_roles.return_value = roles
+            with patch.object(resource, "response") as response:
+                resource.revert_creation("D1", "motivo")
+            self.assertEqual(response.call_args[0][0], 403, roles)
+        self.assertFalse(self.doc.saved)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -24,9 +24,12 @@ from frappe import parse_json
 from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
     RealTimelineAdapter,
 )
+from qp_supplier_front.resources.documenteme.revert_common import (
+    has_revert_permission,
+)
 from qp_supplier_front.resources.response import handler as response
-from qp_supplier_front.services.documenteme_access import (
-    can_see_all_documenteme,
+from qp_supplier_front.uses_cases.documenteme.revert_common import (
+    clean_motive,
 )
 from qp_supplier_front.uses_cases.documenteme.revert_reject import (
     build_revert_fields,
@@ -39,11 +42,11 @@ DOCUMENT_EVENT_LOG = "qp_SP_EventLog"
 
 
 def _has_permission(user_roles):
-    return can_see_all_documenteme(user_roles)
+    return has_revert_permission(user_roles)
 
 
 def _clean_motive(motive):
-    return str(motive or "").strip()
+    return clean_motive(motive)
 
 
 def _unique(values):

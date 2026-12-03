@@ -84,6 +84,23 @@ $(document).ready(function () {
         }, 400);
     });
 
+    // Las facturas creadas en BC (BCC) se pueden marcar para asignarlas, pero
+    // no deben volver a aprobarse ni rechazarse. Mientras la seleccion incluya
+    // una BCC se bloquean los botones de aprobar/rechazar.
+    function selectionHasBcInvoice() {
+        return $('tbody input[name="seleccion"]:checked[data-state="BCC"]').length > 0;
+    }
+
+    function updateBatchActionState() {
+        var hasBc = selectionHasBcInvoice();
+        $("#approve-document").prop("disabled", hasBc);
+        $("#reject-document").prop("disabled", hasBc);
+    }
+
+    $(document).on("change", 'tbody input[name="seleccion"]', function () {
+        updateBatchActionState();
+    });
+
     $("#assign-document").on("click", function () {
         assignTargetDoc = null;
         $("#assign_invoice_modal_label").text("Asignar Facturas");
@@ -152,6 +169,10 @@ $(document).ready(function () {
             frappe.msgprint("Seleccione al menos una factura");
             return;
         }
+        if (selectionHasBcInvoice()) {
+            frappe.msgprint("Las facturas creadas en BC no se pueden aprobar. Desmar\u00e1quelas para continuar.");
+            return;
+        }
 
         var overlayEl = document.getElementById("overlay");
         var savedOnClick = overlayEl.onclick;
@@ -199,6 +220,7 @@ $(document).ready(function () {
                         }
                         $(this).prop("checked", false);
                     });
+                    updateBatchActionState();
                 }
                 var skipped = (response.data && response.data.skipped) || [];
                 if (skipped.length > 0) {
@@ -333,6 +355,10 @@ $(document).ready(function () {
         var docNames = collectSelectedDocNames();
         if (docNames.length === 0) {
             frappe.msgprint("Seleccione al menos una factura");
+            return;
+        }
+        if (selectionHasBcInvoice()) {
+            frappe.msgprint("Las facturas creadas en BC no se pueden rechazar. Desmar\u00e1quelas para continuar.");
             return;
         }
 
@@ -1215,6 +1241,7 @@ $(document).ready(function () {
                         batchPreviewHtml("Omitidas", skipped, true)
                     );
                 }
+                updateBatchActionState();
             } else {
                 // El motivo queda en el formulario para que el usuario reintente.
                 $("#confirm-reject").prop("disabled", false);
@@ -1460,6 +1487,92 @@ $(document).ready(function () {
         }, "qp_supplier_front.resources.documenteme.revert_reject.revert_reject", callresponse);
     });
 
+    // =====================================================================
+    // Revertir la creación en BC (BCC -> E). Ambos casos se revierten y la
+    // factura queda solo para aprobación/rechazo manual; si la creamos
+    // nosotros, el aviso a BC queda pendiente.
+    // =====================================================================
+    var revertCreationTargetDoc = null;
+    var revertCreationMode = null;
+
+    function syncRevertCreationState() {
+        var motive = $("#revert_creation_motive").val().trim();
+        $("#confirm-revert-creation").prop("disabled", motive === "");
+    }
+
+    function resetRevertCreationModal() {
+        revertCreationTargetDoc = null;
+        revertCreationMode = null;
+        $("#revert_creation_doc").val("");
+        $("#revert_creation_motive").val("");
+        $("#confirm-revert-creation").prop("disabled", true);
+        $("#revert-creation-invoice").text("-");
+        $("#revert-creation-bc-note").hide().text("");
+    }
+
+    $("#revert_creation_motive").on("input", syncRevertCreationState);
+
+    $(document).on("click", ".btn-control-revert-creation", function (event) {
+        event.stopPropagation();
+        var $btn = $(this);
+        var docName = $btn.data("name");
+        petition_get_data({
+            doc_name: docName
+        }, "qp_supplier_front.resources.documenteme.revert_creation.preview", function (response) {
+            if (response.status !== 200) {
+                frappe.msgprint(response.msg);
+                return;
+            }
+            var data = response.data || {};
+            resetRevertCreationModal();
+            revertCreationTargetDoc = docName;
+            revertCreationMode = data.mode || "local";
+            if (revertCreationMode === "requires_bc") {
+                $("#revert-creation-bc-note")
+                    .text(data.message || "")
+                    .show();
+            }
+            $("#revert_creation_doc").val(docName);
+            $("#revert-creation-invoice").text($btn.data("invoice") || "-");
+            $("#revert_creation_modal").modal("show");
+        });
+    });
+
+    $("#confirm-revert-creation").on("click", function () {
+        var docName = revertCreationTargetDoc;
+        var motive = $("#revert_creation_motive").val().trim();
+        if (!docName || !motive) {
+            return;
+        }
+
+        $("#confirm-revert-creation").prop("disabled", true);
+        $("#revert_creation_modal").modal("hide");
+
+        var overlayEl = document.getElementById("overlay");
+        var savedOnClick = overlayEl ? overlayEl.onclick : null;
+        if (overlayEl) {
+            overlayEl.onclick = null;
+            overlayEl.style.display = "block";
+        }
+
+        callresponse = (response) => {
+            if (overlayEl) {
+                overlayEl.onclick = savedOnClick;
+                overlayEl.style.display = "none";
+            }
+            frappe.msgprint(response.msg);
+            var data = response.data || {};
+            if (response.status === 200 && data.performed) {
+                refreshInvoiceRow(docName);
+            }
+        };
+
+        petition_get_data({
+            doc_name: docName,
+            motive: motive
+        }, "qp_supplier_front.resources.documenteme.revert_creation.revert_creation", callresponse);
+    });
+
     $("#confirm-assign").on("click", function () {
         var users = getSelectedAssignUsers();
         if (!users.length) {
@@ -1510,6 +1623,7 @@ $(document).ready(function () {
                     });
                     $('tbody input[name="seleccion"]:checked').prop("checked", false);
                 }
+                updateBatchActionState();
             }
             assignTargetDoc = null;
         };
@@ -1526,9 +1640,11 @@ $(document).ready(function () {
 
     var SYNC_POLL_MS = 3000;
     var SYNC_POLL_MAX = 200;
+    var SYNC_JOB_POLL_MAX = 1200;
     var syncPollCancelled = false;
 
     var URL_DOCUMENTS_SYNC_STATUS = "qp_supplier_front.uses_cases.documents.sync_all_whitelist.get_documents_sync_status";
+    var URL_DOCUMENTS_SYNC_JOB_STATUS = "qp_supplier_front.uses_cases.documents.sync_all_whitelist.get_documents_sync_job_status";
     var URL_REFRESH_DOCUMENTS = "qp_supplier_front.uses_cases.documents.sync_all_whitelist.refresh_documents";
     var URL_UNLOCK_DOCUMENTS_SYNC = "qp_supplier_front.uses_cases.documents.sync_all_whitelist.unlock_documents_sync";
     var URL_AUTO_APPROVE_STATUS = "qp_supplier_front.resources.documenteme.auto_approve.get_auto_approve_job_status";
@@ -1547,6 +1663,14 @@ $(document).ready(function () {
     function clearSyncProgress() {
         $("#sync-progress").hide();
         $("#refresh_filter_list").prop("disabled", false);
+    }
+
+    // El refresh limpia los filtros de la lista, igual que antes de encolar.
+    function resetListFilters() {
+        $(".filter-list").not("select").val("");
+        $(".filter-list.filter-check").val("0");
+        $(".filter-list.date").removeAttr("min").removeAttr("max");
+        $("select.filter-list").val("0");
     }
 
     function finishRefresh() {
@@ -1588,6 +1712,94 @@ $(document).ready(function () {
             clearSyncProgress();
             window.filter_init();
             frappe.msgprint("Sincronizaci\u00f3n desbloqueada. Puede actualizar de nuevo.");
+        });
+    }
+
+    // El sync corre en background (cola long) para no cortarse por timeout
+    // del proxy. Se mantiene la vista bloqueada hasta que el job termina.
+    function pollSyncJob(attempts, onDone) {
+        var done = function () {
+            if (onDone) {
+                onDone();
+            }
+        };
+        if (syncPollCancelled) {
+            done();
+            return;
+        }
+        if (attempts >= SYNC_JOB_POLL_MAX) {
+            done();
+            clearSyncProgress();
+            window.filter_init();
+            frappe.msgprint("La sincronización está tardando más de lo normal. "
+                + "Puede seguir en segundo plano; actualice la lista en unos minutos.");
+            return;
+        }
+        setSyncProgress("Actualizando facturas...");
+        petition_get_data({}, URL_DOCUMENTS_SYNC_JOB_STATUS, function (status) {
+            if (status && status.error) {
+                done();
+                clearSyncProgress();
+                window.filter_init();
+                frappe.msgprint(status.msg
+                    || "Error consultando el estado de la sincronización.");
+                return;
+            }
+            if (status && status.pending) {
+                setTimeout(function () { pollSyncJob(attempts + 1, onDone); }, SYNC_POLL_MS);
+                return;
+            }
+            if (status && status.waiting_worker) {
+                done();
+                clearSyncProgress();
+                window.filter_init();
+                frappe.msgprint("La sincronización quedó en cola porque no hay "
+                    + "worker activo. Se procesará cuando el worker esté disponible.");
+                return;
+            }
+            if (status && status.stale) {
+                done();
+                clearSyncProgress();
+                window.filter_init();
+                if (canManageSync()) {
+                    frappe.msgprint(syncBusyDialog(
+                        "La sincronización anterior parece haberse interrumpido. "
+                        + "Desbloquee para volver a intentarlo."
+                    ));
+                } else {
+                    frappe.msgprint("La sincronización anterior parece haberse "
+                        + "interrumpido. Contacte al administrador.");
+                }
+                return;
+            }
+            if (status && status.success === false) {
+                done();
+                clearSyncProgress();
+                window.filter_init();
+                frappe.msgprint(status.error
+                    || "Error en la sincronización de facturas.");
+                return;
+            }
+            if (status && status.fetch_blocked) {
+                done();
+                clearSyncProgress();
+                window.filter_init();
+                frappe.msgprint("La descarga de facturas nuevas está bloqueada "
+                    + "temporalmente. Se actualizaron asignaciones, aprobaciones "
+                    + "y rechazos, pero no se trajeron facturas nuevas.");
+                return;
+            }
+            // Sync terminado: se libera la vista y, si quedo una aprobacion en
+            // segundo plano, se continua con ese estado.
+            done();
+            resetListFilters();
+            petition_get_data({}, URL_AUTO_APPROVE_STATUS, function (approval) {
+                if (approval && approval.pending) {
+                    pollBackgroundApproval(0);
+                    return;
+                }
+                finishRefresh();
+            });
         });
     }
 
@@ -1705,13 +1917,21 @@ $(document).ready(function () {
                 var url = URL_REFRESH_DOCUMENTS;
 
                 var callresponse = (response) => {
+                    if (response && response.sync_enqueued) {
+                        // El sync se encola: se mantiene el overlay (vista
+                        // bloqueada) hasta que el job termina.
+                        var restoreOverlay = function () {
+                            overlayEl.onclick = savedOnClick;
+                            overlayEl.style.display = "none";
+                        };
+                        setSyncProgress("Actualizando facturas...");
+                        pollSyncJob(0, restoreOverlay);
+                        return;
+                    }
                     overlayEl.onclick = savedOnClick;
                     overlayEl.style.display = "none";
                     if (response && response.success) {
-                        $(".filter-list").not("select").val("");
-                        $(".filter-list.filter-check").val("0");
-                        $(".filter-list.date").removeAttr("min").removeAttr("max");
-                        $("select.filter-list").val("0");
+                        resetListFilters();
                         var fetchBlockedMsg = response.fetch_blocked
                             ? "La descarga de facturas nuevas est\u00e1 bloqueada "
                                 + "temporalmente. Se actualizaron asignaciones, "
@@ -1752,7 +1972,7 @@ $(document).ready(function () {
                     frappe.msgprint(response && response.error ? response.error : "Error en la sincronizaci\u00f3n de facturas.");
                 };
 
-                petition_get_data({}, url, callresponse);
+                petition_get_data({ enqueue: 1 }, url, callresponse);
             },
             function () {
                 $btn.prop("disabled", false);
@@ -2444,16 +2664,25 @@ $(document).ready(function () {
 
     // Render inicial + re-render tras scroll infinito / filtros.
     initReceiptBanks();
+    updateBatchActionState();
     var accordionEl = document.getElementById("accordion");
     if (accordionEl && window.MutationObserver) {
         var receiptBankObserver = new MutationObserver(function (mutations) {
+            var rowsChanged = false;
             mutations.forEach(function (mutation) {
                 if (mutation.addedNodes && mutation.addedNodes.length) {
+                    rowsChanged = true;
                     $(mutation.addedNodes).find(".receipt-bank").each(function () {
                         renderReceiptBank($(this));
                     });
                 }
+                if (mutation.removedNodes && mutation.removedNodes.length) {
+                    rowsChanged = true;
+                }
             });
+            if (rowsChanged) {
+                updateBatchActionState();
+            }
         });
         receiptBankObserver.observe(accordionEl, { childList: true, subtree: true });
     }

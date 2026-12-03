@@ -34,8 +34,13 @@ def validate(doc_names):
 
         names = parse_json(doc_names)
         approvable, skipped = split_approvable(names)
+        # `split_approvable` devuelve dicts para informar al front; la
+        # validacion de violaciones espera nombres.
+        approvable_names = [
+            doc.get("name") for doc in approvable if doc.get("name")
+        ]
         violation_docs = collect_document_violations(
-            approvable, backend=resolve_backend()
+            approvable_names, backend=resolve_backend()
         )
         response(200, "ok", {
             "violations": violation_docs,

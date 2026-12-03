@@ -207,3 +207,73 @@ class TestAssignEndpointsPermission(unittest.TestCase):
             infra.assign('["DOC-1"]', users='["new@x.com"]')
         self.assertEqual(response_mock.call_args[0][0], 200)
 
+
+class TestAssignBcInvoices(unittest.TestCase):
+
+    def _run(self, roles, state):
+        frappe_mock = MagicMock()
+        frappe_mock.get_roles.return_value = roles
+
+        def _get_value(doctype, name, field, *args, **kwargs):
+            return state if field == "nvfac_esta" else "SL-1"
+
+        frappe_mock.db.get_value.side_effect = _get_value
+        response_mock = MagicMock()
+        with patch.object(infra, "frappe", frappe_mock), \
+                patch.object(infra, "parse_json", side_effect=json.loads), \
+                patch.object(infra, "_invalid_users", return_value=[]), \
+                patch.object(infra, "_assigned_users", return_value=[]), \
+                patch.object(infra, "_display_names", return_value=["Nuevo"]), \
+                patch.object(infra, "assign_documents"), \
+                patch.object(infra, "RealTimelineAdapter"), \
+                patch.object(infra, "response", response_mock):
+            infra.assign('["DOC-1"]', users='["new@x.com"]')
+        return response_mock
+
+    def test_compras_no_puede_asignar_factura_bc(self):
+        response_mock = self._run(
+            ["Administrador Compras Documenteme"], "BCC")
+        self.assertEqual(response_mock.call_args[0][0], 403)
+
+    def test_administrador_documenteme_puede_asignar_factura_bc(self):
+        response_mock = self._run(
+            ["Administrador Documenteme"], "BCC")
+        self.assertEqual(response_mock.call_args[0][0], 200)
+
+    def test_administrator_puede_asignar_factura_bc(self):
+        response_mock = self._run(["Administrator"], "BCC")
+        self.assertEqual(response_mock.call_args[0][0], 200)
+
+    def test_compras_puede_asignar_factura_no_bc(self):
+        response_mock = self._run(
+            ["Administrador Compras Documenteme"], "E")
+        self.assertEqual(response_mock.call_args[0][0], 200)
+
+    def _run_states(self, roles, states):
+        frappe_mock = MagicMock()
+        frappe_mock.get_roles.return_value = roles
+
+        def _get_value(doctype, name, field, *args, **kwargs):
+            return states.get(name) if field == "nvfac_esta" else "SL-1"
+
+        frappe_mock.db.get_value.side_effect = _get_value
+        response_mock = MagicMock()
+        with patch.object(infra, "frappe", frappe_mock), \
+                patch.object(infra, "parse_json", side_effect=json.loads), \
+                patch.object(infra, "_invalid_users", return_value=[]), \
+                patch.object(infra, "_assigned_users", return_value=[]), \
+                patch.object(infra, "_display_names", return_value=["Nuevo"]), \
+                patch.object(infra, "assign_documents") as assign_mock, \
+                patch.object(infra, "RealTimelineAdapter"), \
+                patch.object(infra, "response", response_mock):
+            infra.assign(
+                json.dumps(list(states.keys())), users='["new@x.com"]')
+        return response_mock, assign_mock
+
+    def test_compras_lote_mixto_bcc_y_e_403_sin_escritura(self):
+        response_mock, assign_mock = self._run_states(
+            ["Administrador Compras Documenteme"], {"D1": "BCC", "D2": "E"})
+        self.assertEqual(response_mock.call_args[0][0], 403)
+        self.assertFalse(assign_mock.called)
+
+
