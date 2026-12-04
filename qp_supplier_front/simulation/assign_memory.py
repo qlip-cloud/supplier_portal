@@ -16,6 +16,7 @@ from qp_supplier_front.simulation import references_memory
 from qp_supplier_front.uses_cases.documenteme.auto_assign import (
     auto_assign as auto_assign_core,
     is_inventariable_oc_type,
+    merge_user_preferences,
     resolve_assignee_emails,
 )
 from qp_supplier_front.uses_cases.documenteme.notification_state import (
@@ -157,10 +158,7 @@ def _load_assignment_rows(store, oc_type_records=None):
             "oc_type": _normalize_oc_type(config.get("oc_type"), oc_type_records),
             "invoice_type": config.get("invoice_type"),
             "user_emails": [row.get("user_email") for row in child_rows],
-            "user_preferences": {
-                row.get("user_email"): row.get("receipt_preference")
-                for row in child_rows
-            },
+            "user_preferences": merge_user_preferences(child_rows),
             "user_roles": [row.get("role") for row in role_rows],
         })
     return rows

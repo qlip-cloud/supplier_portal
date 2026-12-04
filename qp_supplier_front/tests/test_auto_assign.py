@@ -12,6 +12,7 @@ import unittest
 from qp_supplier_front.uses_cases.documenteme.auto_assign import (
     auto_assign,
     is_inventariable_oc_type,
+    merge_user_preferences,
     resolve_assignee_emails,
     should_auto_assign,
 )
@@ -237,6 +238,35 @@ class TestResolveAssigneeEmails(unittest.TestCase):
         ]
         emails = resolve_assignee_emails(None, None, self.OC_TYPE_ROWS, rows)
         self.assertEqual(emails, ["a@x.com"])
+
+
+class TestMergeUserPreferences(unittest.TestCase):
+
+    def test_email_repetido_con_preferencias_distintas_queda_ambos(self):
+        rows = [
+            {"user_email": "a@x.com", "receipt_preference": "Sin Recepcion"},
+            {"user_email": "a@x.com", "receipt_preference": "Con Recepcion"},
+        ]
+        self.assertEqual(
+            merge_user_preferences(rows), {"a@x.com": "Ambos"})
+
+    def test_email_repetido_con_misma_preferencia_se_conserva(self):
+        rows = [
+            {"user_email": "a@x.com", "receipt_preference": "Sin Recepcion"},
+            {"user_email": "a@x.com", "receipt_preference": "Sin Recepcion"},
+        ]
+        self.assertEqual(
+            merge_user_preferences(rows), {"a@x.com": "Sin Recepcion"})
+
+    def test_emails_distintos_se_conservan(self):
+        rows = [
+            {"user_email": "a@x.com", "receipt_preference": "Con Recepcion"},
+            {"user_email": "b@x.com", "receipt_preference": "Sin Recepcion"},
+        ]
+        self.assertEqual(merge_user_preferences(rows), {
+            "a@x.com": "Con Recepcion",
+            "b@x.com": "Sin Recepcion",
+        })
 
 
 class TestShouldAutoAssign(unittest.TestCase):
