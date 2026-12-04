@@ -25,6 +25,7 @@ No se borra traza: el cambio de estado queda en el timeline (hook
 """
 
 import frappe
+from frappe import parse_json
 
 from qp_supplier_front.infrastructure.adapters.receipt_claim_adapter import (
     claimed_receipt_names,
@@ -90,6 +91,65 @@ def _history(doc_name, message):
     )
 
 
+def _unique(values):
+    """Elimina duplicados conservando el orden de seleccion."""
+    seen = set()
+    result = []
+    for value in (values or []):
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        result.append(value)
+    return result
+
+
+def _normalize_doc_names(raw):
+    """Normaliza `doc_names` (JSON list o nombre unico) a una lista unica."""
+    if raw is None:
+        return []
+    try:
+        value = parse_json(raw)
+    except Exception:
+        value = raw
+    if isinstance(value, (list, tuple)):
+        names = [str(name) for name in value if name]
+    elif isinstance(value, str) and value:
+        names = [value]
+    else:
+        names = []
+    return _unique(names)
+
+
+def _skip_entry(doc, reason):
+    return {
+        "name": doc.name,
+        "nvfac_nume": doc.get("nvfac_nume"),
+        "state": doc.get("nvfac_esta"),
+        "reason": reason,
+    }
+
+
+def _build_message(reverted, skipped):
+    if not skipped:
+        return "Creacion en BC revertida para {} factura(s)".format(
+            len(reverted)
+        )
+    numbers = ", ".join(
+        str(item.get("nvfac_nume") or item.get("name"))
+        for item in skipped
+    )
+    if not reverted:
+        return (
+            "Ninguna de las facturas seleccionadas se puede revertir: {}"
+            .format(numbers)
+        )
+    return (
+        "Se revirtieron {} factura(s). No se revirtieron: {} (no estan "
+        "creadas en BC)."
+        .format(len(reverted), numbers)
+    )
+
+
 def _apply_local_revert(doc):
     """Persiste la vuelta a "E" y limpia la asignacion operativa.
 
@@ -144,6 +204,60 @@ def _apply_created_unlink(doc):
 
 
 @frappe.whitelist()
+def validate(doc_names=None, doc_name=None):
+    """Pre-valida un revertir creacion por lote: BCC revertibles vs omitidas."""
+    try:
+        if not _has_permission(frappe.get_roles()):
+            response(
+                403, "No tiene permisos para revertir la creacion en BC"
+            )
+            return
+
+        names = _normalize_doc_names(doc_names)
+        if not names and doc_name:
+            names = [doc_name]
+        if not names:
+            response(400, "Debe seleccionar al menos una factura")
+            return
+
+        revertible = []
+        skipped = []
+        bc_pending = False
+
+        for name in names:
+            doc = frappe.get_doc(DOCUMENT_DETAIL, name)
+            reason = revert_skip_reason(doc.get("nvfac_esta"))
+            entry = {
+                "name": doc.name,
+                "nvfac_nume": doc.get("nvfac_nume"),
+                "state": doc.get("nvfac_esta"),
+            }
+            if reason:
+                entry["reason"] = reason
+                skipped.append(entry)
+                continue
+
+            mode = classify_revert(_has_creation(doc.get("name")))
+            entry["mode"] = mode
+            if mode == MODE_REQUIRES_BC:
+                bc_pending = True
+            revertible.append(entry)
+
+        data = {
+            "revertible": revertible,
+            "skipped": skipped,
+            "bc_pending": bc_pending,
+        }
+        if bc_pending:
+            data["message"] = BC_PENDING_MESSAGE
+        response(200, "ok", data)
+
+    except Exception as error:
+        frappe.db.rollback()
+        response(500, "Error al validar la reversion: {}".format(str(error)))
+
+
+@frappe.whitelist()
 def preview(doc_name):
     """Pre-valida la accion y devuelve el modo (local | requires_bc)."""
     try:
@@ -175,8 +289,13 @@ def preview(doc_name):
 
 
 @frappe.whitelist()
-def revert_creation(doc_name, motive):
-    """Revierte una factura BCC a E (local) o falla cerrado (requiere BC)."""
+def revert_creation(doc_name=None, motive=None, doc_names=None):
+    """Revierte una o varias facturas BCC a E.
+
+    Acepta `doc_name` (accion individual) o `doc_names` (JSON list o nombre
+    unico) para el lote desde el dropdown. Cada factura se valida de nuevo:
+    las que ya no estan en BCC se informan como omitidas sin abortar el lote.
+    """
     try:
         if not _has_permission(frappe.get_roles()):
             response(
@@ -184,8 +303,11 @@ def revert_creation(doc_name, motive):
             )
             return
 
-        if not doc_name:
-            response(400, "Falta el documento")
+        names = _normalize_doc_names(doc_names)
+        if not names and doc_name:
+            names = [doc_name]
+        if not names:
+            response(400, "Debe seleccionar al menos una factura")
             return
 
         motive = _clean_motive(motive)
@@ -193,37 +315,58 @@ def revert_creation(doc_name, motive):
             response(400, "El motivo de la reversion es obligatorio")
             return
 
-        doc = frappe.get_doc(DOCUMENT_DETAIL, doc_name)
-        reason = revert_skip_reason(doc.get("nvfac_esta"))
-        if reason:
-            response(400, reason)
-            return
+        reverted = []
+        skipped = []
+        modes = {}
 
-        mode = classify_revert(_has_creation(doc.get("name")))
+        for name in names:
+            doc = frappe.get_doc(DOCUMENT_DETAIL, name)
+            reason = revert_skip_reason(doc.get("nvfac_esta"))
+            if reason:
+                skipped.append(_skip_entry(doc, reason))
+                continue
 
-        if mode == MODE_REQUIRES_BC:
-            # Paso de notificacion a BC: existe como seam, pero hoy el
-            # adaptador solo retorna. El proceso continua localmente.
-            notifier = runtime.resolve().get("reversal_notifier_fn")
-            if callable(notifier):
-                notifier(doc, motive)
+            mode = classify_revert(_has_creation(doc.get("name")))
+            modes[doc.get("name")] = mode
 
-            old_bc_number = _apply_created_unlink(doc)
-            _apply_local_revert(doc)
-            _history(
-                doc.get("name"),
-                build_created_history_message(old_bc_number, motive),
-            )
-        else:
-            _apply_local_revert(doc)
-            _history(doc.get("name"), build_history_message(motive))
+            if mode == MODE_REQUIRES_BC:
+                # Paso de notificacion a BC: existe como seam, pero hoy el
+                # adaptador solo retorna. El proceso continua localmente.
+                notifier = runtime.resolve().get("reversal_notifier_fn")
+                if callable(notifier):
+                    notifier(doc, motive)
+
+                old_bc_number = _apply_created_unlink(doc)
+                _apply_local_revert(doc)
+                _history(
+                    doc.get("name"),
+                    build_created_history_message(old_bc_number, motive),
+                )
+            else:
+                _apply_local_revert(doc)
+                _history(doc.get("name"), build_history_message(motive))
+
+            reverted.append(doc.get("name"))
 
         frappe.db.commit()
-        response(
-            200,
-            "Factura revertida a Registrado",
-            {"mode": mode, "performed": True},
-        )
+
+        data = {
+            "reverted": reverted,
+            "skipped": skipped,
+            "modes": modes,
+            "performed": bool(reverted),
+        }
+        if len(names) == 1 and reverted:
+            data["mode"] = modes.get(reverted[0], MODE_LOCAL)
+
+        message = _build_message(reverted, skipped)
+        # Compatibilidad del flujo individual: si la unica factura no es
+        # revertible, conservar el motivo puntual en lugar del mensaje de lote.
+        if not reverted and len(names) == 1 and skipped:
+            message = skipped[0].get("reason") or message
+
+        status = 200 if reverted else 400
+        response(status, message, data)
 
     except Exception as error:
         frappe.db.rollback()
