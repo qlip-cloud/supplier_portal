@@ -255,14 +255,40 @@ def assign_purchase_order(doc_name, purchase_orders, approve="false"):
             return
 
         selected = _parse_orders(purchase_orders)
-        if not selected:
-            response(400, "Debe seleccionar al menos una orden de compra")
-            return
 
         doc = _get_doc(doc_name)
         error = _validate_scope(doc)
         if error:
             response(400, error)
+            return
+
+        from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
+            RealTimelineAdapter,
+        )
+
+        timeline = RealTimelineAdapter(frappe_module=frappe)
+        user = frappe.session.user
+
+        # Sin OC seleccionadas: se quitan todas y la factura queda Sin OC de
+        # inmediato (p. ej. la OC del origen vino mal en el envio).
+        if not selected:
+            frappe.db.set_value("qp_SP_DocumentDetail", doc_name, {
+                "qp_manual_purchase_order": "",
+                "nvfac_orde": "",
+                "qp_manual_po_assigned_by": user,
+                "qp_manual_po_assigned_at": frappe.utils.now(),
+                "nvfac_esta": "SO",
+            })
+            timeline.set_state(doc_name, "SO")
+            timeline.add_assignment(
+                doc_name, _build_clear_message(user), user=user)
+            run_auto_assign(doc_names=[doc_name])
+            frappe.db.commit()
+            response(
+                200,
+                "Orden de compra desasociada; factura marcada como Sin OC",
+                {"orders": [], "cleared": True},
+            )
             return
 
         # La seleccion del usuario es la que manda: puede agregar OC o quitar
@@ -290,7 +316,6 @@ def assign_purchase_order(doc_name, purchase_orders, approve="false"):
                 )
                 return
 
-        user = frappe.session.user
         frappe.db.set_value("qp_SP_DocumentDetail", doc_name, {
             "qp_manual_purchase_order": ", ".join(selected),
             "nvfac_orde": ", ".join(selected),
@@ -299,11 +324,6 @@ def assign_purchase_order(doc_name, purchase_orders, approve="false"):
             "nvfac_esta": "E",
         })
 
-        from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
-            RealTimelineAdapter,
-        )
-
-        timeline = RealTimelineAdapter(frappe_module=frappe)
         timeline.set_state(doc_name, "E")
 
         reassign = reassign_to_oc_group(doc_name)
@@ -349,6 +369,11 @@ def assign_purchase_order(doc_name, purchase_orders, approve="false"):
         frappe.db.rollback()
         response(500, "Error al asignar la orden de compra: {}".format(
             str(error)))
+
+
+def _build_clear_message(user):
+    return "OC desasociada manualmente por {0}. Factura marcada como Sin OC.".format(
+        user)
 
 
 def _build_message(orders, user, reassign):

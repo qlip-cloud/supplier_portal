@@ -1864,14 +1864,28 @@ $(document).ready(function () {
     var refPoDocName = null;
     var refPoSelected = {};
     var refPoPreselected = false;
+    var refPoHasCurrent = false;
     window.__refPoOrders = [];
 
     function refreshRefPoCount() {
         var count = Object.keys(refPoSelected).length;
-        $("#reference-po-count").text(
-            count ? (count + " orden(es) seleccionada(s)") : ""
+        if (count) {
+            $("#reference-po-count").text(
+                count + " orden(es) seleccionada(s)"
+            );
+        } else if (refPoHasCurrent) {
+            $("#reference-po-count").text(
+                "Se quitar\u00e1n todas las OC (la factura queda Sin OC)"
+            );
+        } else {
+            $("#reference-po-count").text("");
+        }
+        $("#reference-po-confirm").toggle(count > 0 || refPoHasCurrent);
+        $("#reference-po-assign").text(
+            (count === 0 && refPoHasCurrent)
+                ? "Quitar OC (Sin OC)"
+                : "Solo asignar"
         );
-        $("#reference-po-confirm").toggle(count > 0);
     }
 
     function toggleRefPo(name) {
@@ -1999,6 +2013,9 @@ $(document).ready(function () {
                 var data = response.data || {};
                 window.__refPoOrders = data.orders || [];
                 if (!refPoPreselected) {
+                    refPoHasCurrent = (
+                        (data.manual_purchase_orders || []).length > 0
+                    );
                     preselectRefPo(data.manual_purchase_orders || []);
                     refPoPreselected = true;
                 }
@@ -2051,7 +2068,7 @@ $(document).ready(function () {
 
     function submitRefPoAssign(approveFlag) {
         var selected = Object.keys(refPoSelected);
-        if (!refPoDocName || selected.length === 0) {
+        if (!refPoDocName || (selected.length === 0 && !refPoHasCurrent)) {
             frappe.msgprint("Seleccione al menos una orden de compra");
             return;
         }
@@ -2103,6 +2120,7 @@ $(document).ready(function () {
         refPoDocName = $(this).data("name");
         refPoSelected = {};
         refPoPreselected = false;
+        refPoHasCurrent = false;
         $("#reference-po-start").val("");
         $("#reference-po-end").val("");
         $("#reference-po-search").val("");

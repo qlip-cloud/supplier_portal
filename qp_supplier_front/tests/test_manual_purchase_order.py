@@ -359,6 +359,18 @@ class TestAssignPurchaseOrder(unittest.TestCase):
         self.assertEqual(values["nvfac_orde"], "OC-ORIGEN")
         self.assertEqual(response_mock.call_args[0][0], 200)
 
+    def test_quitar_todas_las_oc_marca_sin_oc(self):
+        frappe_mock, response_mock, timeline, approve_core = self._run(
+            doc=_doc(nvfac_orde="OC-ORIGEN"), orders="[]")
+        values = frappe_mock.db.set_value.call_args[0][2]
+        self.assertEqual(values["qp_manual_purchase_order"], "")
+        self.assertEqual(values["nvfac_orde"], "")
+        self.assertEqual(values["nvfac_esta"], "SO")
+        timeline.set_state.assert_called_once_with("SUP:FC1", "SO")
+        self.assertEqual(response_mock.call_args[0][0], 200)
+        self.assertTrue(response_mock.call_args[0][2]["cleared"])
+        approve_core.assert_not_called()
+
     def test_oc_de_otro_proveedor_rechaza(self):
         frappe_mock, response_mock, timeline, _ = self._run(
             po_supplier=False)
