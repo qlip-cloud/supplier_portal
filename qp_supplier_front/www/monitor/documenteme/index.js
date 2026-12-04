@@ -84,6 +84,23 @@ $(document).ready(function () {
         }, 400);
     });
 
+    // Las facturas creadas en BC (BCC) se pueden marcar para asignarlas, pero
+    // no deben volver a aprobarse ni rechazarse. Mientras la seleccion incluya
+    // una BCC se bloquean los botones de aprobar/rechazar.
+    function selectionHasBcInvoice() {
+        return $('tbody input[name="seleccion"]:checked[data-state="BCC"]').length > 0;
+    }
+
+    function updateBatchActionState() {
+        var hasBc = selectionHasBcInvoice();
+        $("#approve-document").prop("disabled", hasBc);
+        $("#reject-document").prop("disabled", hasBc);
+    }
+
+    $(document).on("change", 'tbody input[name="seleccion"]', function () {
+        updateBatchActionState();
+    });
+
     $("#assign-document").on("click", function () {
         assignTargetDoc = null;
         $("#assign_invoice_modal_label").text("Asignar Facturas");
@@ -123,6 +140,10 @@ $(document).ready(function () {
         var selected = $('tbody input[name="seleccion"]:checked');
         if (selected.length === 0) {
             frappe.msgprint("Seleccione al menos una factura");
+            return;
+        }
+        if (selectionHasBcInvoice()) {
+            frappe.msgprint("Las facturas creadas en BC no se pueden aprobar. Desmar\u00e1quelas para continuar.");
             return;
         }
 
@@ -172,6 +193,7 @@ $(document).ready(function () {
                         }
                         $(this).prop("checked", false);
                     });
+                    updateBatchActionState();
                 }
                 var serverErrors = (response.data && response.data.errors) || [];
                 var pendingSuper = (response.data && response.data.pending_super) || [];
@@ -287,6 +309,10 @@ $(document).ready(function () {
         var selected = $('tbody input[name="seleccion"]:checked');
         if (selected.length === 0) {
             frappe.msgprint("Seleccione al menos una factura");
+            return;
+        }
+        if (selectionHasBcInvoice()) {
+            frappe.msgprint("Las facturas creadas en BC no se pueden rechazar. Desmar\u00e1quelas para continuar.");
             return;
         }
         $("#reject_invoice_motive").modal("show");
@@ -1142,6 +1168,7 @@ $(document).ready(function () {
                     }
                     $(this).prop("checked", false);
                 });
+                updateBatchActionState();
             } else {
                 // El motivo queda en el formulario para que el usuario reintente.
                 $("#confirm-reject").prop("disabled", false);
@@ -1304,6 +1331,7 @@ $(document).ready(function () {
                     });
                     $('tbody input[name="seleccion"]:checked').prop("checked", false);
                 }
+                updateBatchActionState();
             }
             assignTargetDoc = null;
         };
@@ -2377,16 +2405,25 @@ $(document).ready(function () {
 
     // Render inicial + re-render tras scroll infinito / filtros.
     initReceiptBanks();
+    updateBatchActionState();
     var accordionEl = document.getElementById("accordion");
     if (accordionEl && window.MutationObserver) {
         var receiptBankObserver = new MutationObserver(function (mutations) {
+            var rowsChanged = false;
             mutations.forEach(function (mutation) {
                 if (mutation.addedNodes && mutation.addedNodes.length) {
+                    rowsChanged = true;
                     $(mutation.addedNodes).find(".receipt-bank").each(function () {
                         renderReceiptBank($(this));
                     });
                 }
+                if (mutation.removedNodes && mutation.removedNodes.length) {
+                    rowsChanged = true;
+                }
             });
+            if (rowsChanged) {
+                updateBatchActionState();
+            }
         });
         receiptBankObserver.observe(accordionEl, { childList: true, subtree: true });
     }

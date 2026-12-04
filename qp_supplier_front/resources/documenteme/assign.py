@@ -5,6 +5,7 @@ from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
 )
 from qp_supplier_front.resources.response import handler as response
 from qp_supplier_front.services.documenteme_access import (
+    can_assign_bc_invoices,
     can_reassign_documenteme,
 )
 from qp_supplier_front.services.user_display import resolve_user_display_name
@@ -155,11 +156,16 @@ def assign(doc_names, users=None, user=None):
 
         doc_sync_lines = {}
         locked = []
+        bc_forbidden = []
+        can_assign_bc = can_assign_bc_invoices(frappe.get_roles())
         for doc_name in doc_names_list:
             state = frappe.db.get_value(
                 "qp_SP_DocumentDetail", doc_name, "nvfac_esta")
             if is_locked(state):
                 locked.append(doc_name)
+                continue
+            if state == "BCC" and not can_assign_bc:
+                bc_forbidden.append(doc_name)
                 continue
             sync_line = frappe.db.get_value(
                 "qp_SP_DocumentDetail",
@@ -168,6 +174,14 @@ def assign(doc_names, users=None, user=None):
             )
             if sync_line:
                 doc_sync_lines[doc_name] = sync_line
+
+        if bc_forbidden:
+            response(
+                403,
+                "Solo un administrador puede asignar facturas creadas en BC",
+                {"forbidden": bc_forbidden},
+            )
+            return
 
         if locked:
             response(
