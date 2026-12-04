@@ -16,6 +16,9 @@ from qp_supplier_front.services.documenteme_access import (
     is_sede_documenteme,
 )
 from qp_supplier_front.services.flow_config import get_sync_backend
+from qp_supplier_front.uses_cases.documenteme.revert_reject import (
+    can_revert_rejection,
+)
 
 @frappe.whitelist()
 def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by, filters = {}):
@@ -97,6 +100,13 @@ def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by,
                     doc.get("nvfac_esta") == "V"
                     and is_processing(doc.get("name"))
                 )
+                doc["revertible_rejection"] = can_revert_rejection(
+                    doc.get("nvfac_esta"),
+                    doc.get("nvfac_ueve"),
+                    doc.get("qp_event_sequence"),
+                    doc.get("qp_is_event_completed"),
+                    False,
+                )
         else:
             pagination = get_paginated(int(page), doctype, supplier_id, order_by, parsed_filters)
             frappe.enqueue(f"qp_supplier_front.uses_cases.{key}.sync_by_supplier.handler", supplier_id=supplier_id, queue='long', is_async=True, timeout=14400, job_name=f"send sync {doctype} {supplier_id}")
@@ -107,6 +117,8 @@ def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by,
                     "can_reassign": can_reassign_documenteme(frappe.get_roles()),
                     "can_assign_bc": can_assign_bc_invoices(frappe.get_roles()),
                     "can_external_close": can_see_all_documenteme(frappe.get_roles()),
+                    "can_revert_rejection": can_see_all_documenteme(frappe.get_roles()),
+                    "can_revert_creation": can_see_all_documenteme(frappe.get_roles()),
                     "documenteme_backend": get_sync_backend(),
                     "can_super_approve": can_super_approve
                 })
@@ -157,6 +169,8 @@ def render_row(doc_name):
                 "can_reassign": can_reassign_documenteme(frappe.get_roles()),
                 "can_assign_bc": can_assign_bc_invoices(frappe.get_roles()),
                 "can_external_close": can_see_all_documenteme(frappe.get_roles()),
+                "can_revert_rejection": can_see_all_documenteme(frappe.get_roles()),
+                "can_revert_creation": can_see_all_documenteme(frappe.get_roles()),
             },
         )
         response(200, "", html)

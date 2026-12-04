@@ -49,6 +49,9 @@ from qp_supplier_front.uses_cases.documenteme.notification_state import (
     is_pending_ueve,
 )
 from qp_supplier_front.uses_cases.documenteme.receipt_bank import DEFAULT_EPSILON
+from qp_supplier_front.uses_cases.documenteme.revert_creation import (
+    is_manual_only,
+)
 from qp_supplier_front.uses_cases.documenteme.timeline_origin import (
     automatic_timeline,
     system_job,
@@ -234,7 +237,10 @@ def _filter_registrable(doc_names, backend=None):
     names = [name for name in (doc_names or []) if name]
     if not names:
         return []
-    fields = ["name", "nvfac_esta", "nvfac_ueve", "nvfac_conv"]
+    fields = [
+        "name", "nvfac_esta", "nvfac_ueve", "nvfac_conv",
+        "qp_reverted_manual_only",
+    ]
     data = _data()
     if data is None:
         docs = frappe.get_all(
@@ -253,6 +259,7 @@ def _filter_registrable(doc_names, backend=None):
         if doc.get("nvfac_esta") == "V"
         and is_pending_ueve(doc.get("nvfac_ueve"))
         and not _is_blocked_cash(doc, backend)
+        and not is_manual_only(doc)
     )
     return [name for name in names if name in ready]
 
@@ -398,6 +405,7 @@ def get_analysis_candidates(doc_names=None):
                 "nvfac_ueve",
                 "nvfac_conv",
                 "nvtip_docu",
+                "qp_reverted_manual_only",
             ],
         )
     else:
@@ -416,11 +424,13 @@ def get_analysis_candidates(doc_names=None):
                 "nvfac_ueve",
                 "nvfac_conv",
                 "nvtip_docu",
+                "qp_reverted_manual_only",
             ],
         )
     pending = [
         doc for doc in (docs or [])
         if is_pending_ueve(doc.get("nvfac_ueve"))
+        and not is_manual_only(doc)
     ]
     return [doc for doc in pending if doc.get("nvfac_nume") not in claimed]
 
@@ -527,13 +537,19 @@ def get_v_doc_names(doc_names=None, backend=None):
         docs = frappe.get_all(
             "qp_SP_DocumentDetail",
             filters=filters,
-            fields=["name", "nvfac_nume", "nvfac_ueve", "nvfac_conv"],
+            fields=[
+                "name", "nvfac_nume", "nvfac_ueve", "nvfac_conv",
+                "qp_reverted_manual_only",
+            ],
         )
     else:
         docs = data.get_all(
             "qp_SP_DocumentDetail",
             filters=filters,
-            fields=["name", "nvfac_nume", "nvfac_ueve", "nvfac_conv"],
+            fields=[
+                "name", "nvfac_nume", "nvfac_ueve", "nvfac_conv",
+                "qp_reverted_manual_only",
+            ],
         )
     docs = [
         doc for doc in (docs or [])
@@ -543,6 +559,7 @@ def get_v_doc_names(doc_names=None, backend=None):
         and not (
             isinstance(doc, dict) and _is_blocked_cash(doc, backend)
         )
+        and not is_manual_only(doc)
     ]
 
     claimed = _claimed_invoice_numbers()

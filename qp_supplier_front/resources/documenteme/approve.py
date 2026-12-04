@@ -22,6 +22,7 @@ from qp_supplier_front.resources.documenteme._approve_base import (
     collect_document_violations,
     collect_invoice_types,
     run_approve,
+    split_approvable,
 )
 from qp_supplier_front.resources.response import handler as response
 
@@ -34,16 +35,24 @@ def validate(doc_names):
             return
 
         names = parse_json(doc_names)
+        approvable, skipped = split_approvable(names)
+        # `split_approvable` devuelve dicts para informar al front; la
+        # validacion de violaciones espera nombres.
+        approvable_names = [
+            doc.get("name") for doc in approvable if doc.get("name")
+        ]
         backend = resolve_backend()
         violation_docs = collect_document_violations(
-            names, backend=backend
+            approvable_names, backend=backend
         )
         # Solo GP: descripcion del tipoFacturaDoc que se enviara, para que el
         # front lo muestre (en negrita) antes de confirmar la aprobacion.
-        invoice_types = collect_invoice_types(names, backend=backend)
+        invoice_types = collect_invoice_types(approvable_names, backend=backend)
         response(200, "ok", {
             "violations": violation_docs,
             "invoice_types": invoice_types,
+            "skipped": skipped,
+            "approvable": approvable,
         })
 
     except Exception as error:

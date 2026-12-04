@@ -1,0 +1,41 @@
+{% if can_revert_creation %}
+<div class="modal fade" id="revert_creation_modal" tabindex="-1" aria-labelledby="revert_creation_label" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="revert_creation_label">Revertir creadas</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-warning" style="font-size:12px">
+                    La factura volverá a <strong>Registrado (E)</strong> y quedará
+                    solo para aprobación o rechazo manual. Se conserva la traza en
+                    el historial.
+                </div>
+                <div class="alert alert-info" id="revert-creation-bc-note"
+                    style="display:none;font-size:12px"></div>
+                <p style="margin-bottom:10px" id="revert-creation-single">
+                    Factura <strong id="revert-creation-invoice">-</strong>
+                </p>
+                <p style="margin-bottom:10px;display:none" id="revert-creation-batch">
+                    Facturas seleccionadas: <strong id="revert-creation-batch-count">0</strong>
+                </p>
+                <div id="revert-creation-preview" style="display:none;margin-bottom:10px;font-size:12px"></div>
+                <div class="form-group">
+                    <label for="revert_creation_motive">Indique el motivo *</label>
+                    <textarea class="form-control" id="revert_creation_motive" rows="3"></textarea>
+                </div>
+                <input type="hidden" id="revert_creation_doc">
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default btn-sm btn-modal-close" data-dismiss="modal">
+                    <span class="hidden-xs">Cerrar</span>
+                </button>
+                <button type="button" class="btn btn-sm btn-primary" disabled id="confirm-revert-creation">Revertir</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}

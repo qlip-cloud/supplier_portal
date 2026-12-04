@@ -1,0 +1,36 @@
+<div class="modal fade" id="revert_reject_modal" tabindex="-1" aria-labelledby="revert_reject_label" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="revert_reject_label">Revertir rechazadas</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-warning" style="font-size:12px">
+                    El rechazo no fue notificado a documenteme: la factura volverá a
+                    <strong>Registrado (E)</strong> para reprocesarse.
+                </div>
+                <p style="margin-bottom:10px" id="revert-reject-single">
+                    Factura <strong id="revert-reject-invoice">-</strong>
+                </p>
+                <p style="margin-bottom:10px;display:none" id="revert-reject-batch">
+                    Facturas seleccionadas: <strong id="revert-reject-batch-count">0</strong>
+                </p>
+                <div id="revert-reject-preview" style="display:none;margin-bottom:10px;font-size:12px"></div>
+                <div class="form-group">
+                    <label for="revert_reject_motive">Indique el motivo *</label>
+                    <textarea class="form-control" id="revert_reject_motive" rows="3"></textarea>
+                </div>
+                <input type="hidden" id="revert_reject_doc">
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default btn-sm btn-modal-close" data-dismiss="modal">
+                    <span class="hidden-xs">Cerrar</span>
+                </button>
+                <button type="button" class="btn btn-sm btn-primary" disabled id="confirm-revert-reject">Revertir</button>
+            </div>
+        </div>
+    </div>
+</div>
