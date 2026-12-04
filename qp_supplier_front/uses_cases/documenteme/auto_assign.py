@@ -12,6 +12,9 @@ esta cubierta por una combinacion exacta de recepciones no consumidas
   qp_SP_AssignmentConfig. La orden determina ambas dimensiones.
 - No inventariable: la sede exacta de la orden y, ademas, la fila del mismo
   oc_type sin sede (headquarter vacio, si existe). No se cruzan las sedes.
+- Fallback "sin OC y sin sede" (fila catch-all / "No aplica"): se usa solo
+  cuando no hay match especifico (factura sin OC, OC sin oc_type/sede,
+  oc_type desconocido o combinacion no configurada).
 
 Facturas de CONTADO: se asignan (no se aprueban) cuando la regla de rechazo
 activa (proveedor o default MasterSetup) exige OC/recibo y la factura no la
@@ -40,7 +43,7 @@ from qp_supplier_front.uses_cases.documenteme.no_purchase_order import (
     DEFAULT_ASSIGN_WHEN_NO_ACTION,
     INVOICE_TYPE_ALL,
     invoice_type_of,
-    should_assign_without_po,
+    is_pending_purchase_order,
 )
 from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
     parse_purchase_orders,
@@ -78,7 +81,7 @@ _MATCHERS = {
 
 
 def _is_wildcard(row):
-    """Fila "No aplica": se asigna sin importar OC type ni headquarter."""
+    """Fila "No aplica": regla fallback (sin OC / OC sin clasificar)."""
     return row.get("oc_type") == NO_APLICA
 
 
@@ -86,6 +89,38 @@ def _is_catch_all(row):
     """Fila catch-all: oc_type vacio (o "No aplica") y sin headquarter."""
     return (not row.get("oc_type") or row.get("oc_type") == NO_APLICA) \
         and not row.get("headquarter")
+
+
+def _is_fallback(row):
+    """Fila "sin OC y sin sede": se usa solo si no hay match especifico."""
+    return _is_wildcard(row) or _is_catch_all(row)
+
+
+def _specific_rows(oc_type, headquarter, oc_type_rows, rows):
+    """Filas que matchean el (oc_type, headquarter) real de la OC."""
+    if oc_type is None:
+        return []
+    inventariable = is_inventariable_oc_type(oc_type, oc_type_rows)
+    if inventariable is None:
+        return []
+    matcher = _MATCHERS[inventariable]
+    return [
+        row for row in rows
+        if matcher(row, oc_type, headquarter)
+    ]
+
+
+def _emails_for_rows(matching, has_receipt, roles_to_users_fn):
+    """Emails y roles de un conjunto de filas ya seleccionado."""
+    emails = _user_emails(matching, has_receipt)
+    roles = _dedupe([
+        role
+        for row in matching
+        for role in (row.get("user_roles") or [])
+    ])
+    if roles and roles_to_users_fn is not None:
+        emails += (roles_to_users_fn(roles) or [])
+    return _dedupe(emails)
 
 
 def _row_matches_invoice_type(row, invoice_type):
@@ -109,9 +144,16 @@ def resolve_assignee_emails(
         roles_to_users_fn=None, has_receipt=None, invoice_type=None):
     """Resuelve los emails destino para una factura.
 
-    Las filas "No aplica" (oc_type = NO_APLICA) son wildcard: se asigna sin
-    importar el OC type ni la sede, tanto para contado sin OC como para
-    cualquier factura con OC. Se suman a las filas con match exacto.
+    Primero busca el match especifico de la OC:
+    - Inventariable: el par exacto (oc_type, sede).
+    - No inventariable: el oc_type, admitiendo ademas la fila del mismo
+      oc_type sin sede ("cualquier sede").
+
+    Si hay match especifico se usan SOLO esas filas. La fila "sin OC y sin
+    sede" (catch-all o "No aplica") es un FALLBACK: se usa unicamente cuando
+    no hay match especifico (factura sin OC, OC sin oc_type/sede, oc_type
+    desconocido o combinacion no configurada). Nunca se suma a un match
+    especifico.
 
     roles_to_users_fn: callback opcional que recibe la lista de roles de las
     filas que hicieron match y devuelve los emails de los usuarios con esos
@@ -130,44 +172,25 @@ def resolve_assignee_emails(
     None desactiva el filtro (comportamiento historico).
     """
     rows = assignment_rows or []
-    wildcards = [row for row in rows if _is_wildcard(row)]
 
-    if oc_type is None:
-        # Factura de contado sin OC: fila catch-all (oc_type y headquarter
-        # vacios) o fila wildcard "No aplica".
-        matching = [
-            row for row in rows if _is_catch_all(row)
-        ] + wildcards
-    else:
-        inventariable = is_inventariable_oc_type(oc_type, oc_type_rows)
-
-        if inventariable is None:
-            if not wildcards:
-                return None
-            matching = wildcards
-        else:
-            matcher = _MATCHERS[inventariable]
-            matching = [
-                row for row in rows
-                if matcher(row, oc_type, headquarter)
-            ] + wildcards
-
-    matching = [
-        row for row in matching
+    specific = [
+        row for row in _specific_rows(oc_type, headquarter, oc_type_rows, rows)
         if _row_matches_invoice_type(row, invoice_type)
     ]
+    if specific:
+        return _emails_for_rows(specific, has_receipt, roles_to_users_fn)
 
-    emails = _user_emails(matching, has_receipt)
+    fallback = [
+        row for row in rows
+        if _is_fallback(row) and _row_matches_invoice_type(row, invoice_type)
+    ]
+    if fallback:
+        return _emails_for_rows(fallback, has_receipt, roles_to_users_fn)
 
-    roles = _dedupe([
-        role
-        for row in matching
-        for role in (row.get("user_roles") or [])
-    ])
-    if roles and roles_to_users_fn is not None:
-        emails += (roles_to_users_fn(roles) or [])
-
-    return _dedupe(emails)
+    if (oc_type is not None
+            and is_inventariable_oc_type(oc_type, oc_type_rows) is None):
+        return None
+    return []
 
 
 def _user_emails(rows, has_receipt):
@@ -216,6 +239,27 @@ def _preference_allows(preference, has_receipt):
     if value == PREF_WITHOUT_RECEIPT:
         return not has_receipt
     return True
+
+
+def merge_user_preferences(child_rows):
+    """Une por email las preferencias de recepcion de una fila de config.
+
+    Si un mismo email se repite con preferencias distintas dentro de la misma
+    fila (p. ej. "Sin Recepcion" y "Con Recepcion"), el usuario acepta ambos
+    tipos de documento y queda "Ambos". La misma preferencia repetida se
+    conserva.
+    """
+    preferences = {}
+    for row in (child_rows or []):
+        email = row.get("user_email")
+        if not email:
+            continue
+        preference = row.get("receipt_preference")
+        if email in preferences and preferences[email] != preference:
+            preferences[email] = PREF_BOTH
+        else:
+            preferences[email] = preference
+    return preferences
 
 
 def _dedupe(items):
@@ -358,21 +402,30 @@ def auto_assign(
                 and resolve_rule_fn is not None):
             supplier_rule = resolve_rule_fn(invoice)
 
-        without_po_credit = (
+        already_assigned = (
+            bool(invoice.get("assigned_to"))
+            or bool(invoice.get("has_assigned_users"))
+        )
+        pending_without_po = (
             not cash
-            and should_assign_without_po(
+            and is_pending_purchase_order(
                 invoice,
                 assign_without_po,
                 assign_when_no_action=assign_when_no_action,
                 supplier_rule=supplier_rule,
-                in_queue=invoice.get("in_queue", True),
-                already_assigned=(
-                    bool(invoice.get("assigned_to"))
-                    or bool(invoice.get("has_assigned_users"))
-                ),
                 has_valid_po=bool(valid_orders),
             )
         )
+        should_assign_no_po = (
+            pending_without_po
+            and invoice.get("in_queue", True)
+            and not already_assigned
+        )
+
+        # "Sin OC" es un estado de la factura, no un efecto de la asignacion:
+        # se marca antes y aunque no haya destinatarios resueltos.
+        if pending_without_po and mark_pending_oc_fn is not None:
+            mark_pending_oc_fn(invoice.get("name") or invoice.get("nvfac_nume"))
 
         if cash:
             # Contado: en BC se asigna SIEMPRE porque su aprobacion automatica
@@ -389,15 +442,16 @@ def auto_assign(
                 po_supplier_match_fn=po_supplier_match_fn,
             ):
                 continue
-        elif without_po_credit:
-            pass
+        elif pending_without_po:
+            if not should_assign_no_po:
+                continue
         elif (
             coverage_fn(invoice) if coverage_fn is not None
             else not should_auto_assign(invoice, bank, epsilon)
         ):
             continue
 
-        if without_po_credit:
+        if pending_without_po:
             # Credito sin OC: destinatarios de la fila sin OC del tipo
             # "Credito" de qp_SP_AssignmentConfig.
             emails = resolve_emails_fn(
@@ -436,8 +490,6 @@ def auto_assign(
             continue
 
         add_assignees_fn(invoice.get("nvfac_nume"), users)
-        if without_po_credit and mark_pending_oc_fn is not None:
-            mark_pending_oc_fn(invoice.get("name") or invoice.get("nvfac_nume"))
         assigned.append(invoice.get("nvfac_nume"))
 
     return assigned

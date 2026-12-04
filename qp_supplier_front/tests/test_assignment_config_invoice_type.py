@@ -53,7 +53,7 @@ class TestAssignmentConfigInvoiceType(unittest.TestCase):
         self.assertEqual(doc.invoice_type, "Todos")
         frappe_mock.throw.assert_called_once()
 
-    def test_no_aplica_es_wildcard(self):
+    def test_no_aplica_es_fallback(self):
         doc = _doc(oc_type="No aplica", invoice_type="")
         with patch.object(module, "frappe") as frappe_mock:
             module.qp_SP_AssignmentConfig.validate(doc)

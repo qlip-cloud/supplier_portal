@@ -231,13 +231,13 @@
    "label": "Nvfac Rfec"
   },
   {
-   "description": "OC(s) del origen; puede traer varias separadas por coma.",
+   "description": "OC(s) vigentes de la factura (origen ajustado manualmente); puede traer varias separadas por coma.",
    "fieldname": "nvfac_orde",
    "fieldtype": "Small Text",
    "label": "Nvfac Orde"
   },
   {
-   "description": "OC(s) indicadas manualmente por el usuario cuando la factura lleg\u00f3 sin OC. Se refleja en nvfac_orde.",
+   "description": "Selecci\u00f3n manual de OC del usuario; puede incluir o excluir las del origen. Se refleja en nvfac_orde.",
    "fieldname": "qp_manual_purchase_order",
    "fieldtype": "Small Text",
    "label": "OC asignada manualmente",
@@ -461,7 +461,7 @@
   ],
   "index_web_pages_for_search": 1,
   "links": [],
-   "modified": "2026-12-03 10:00:00.000000",
+   "modified": "2026-12-04 17:30:00.000000",
  "modified_by": "Administrator",
  "module": "Qp Supplier Front",
  "name": "qp_SP_DocumentDetail",

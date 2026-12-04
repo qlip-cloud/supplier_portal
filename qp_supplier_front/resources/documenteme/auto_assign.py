@@ -26,6 +26,7 @@ from qp_supplier_front.services.sede_source import sede_exists
 from qp_supplier_front.uses_cases.documenteme.auto_assign import (
     auto_assign as auto_assign_core,
     is_inventariable_oc_type,
+    merge_user_preferences,
     resolve_assignee_emails,
 )
 from qp_supplier_front.uses_cases.documenteme.no_purchase_order import (
@@ -347,10 +348,7 @@ def _load_assignment_rows(oc_type_records=None):
             "oc_type": _normalize_oc_type(config.get("oc_type"), oc_type_records),
             "invoice_type": config.get("invoice_type"),
             "user_emails": [row.get("user_email") for row in child_rows],
-            "user_preferences": {
-                row.get("user_email"): row.get("receipt_preference")
-                for row in child_rows
-            },
+            "user_preferences": merge_user_preferences(child_rows),
             "user_roles": [row.get("role") for row in role_rows],
         })
 
@@ -431,14 +429,17 @@ def mark_pending_oc(detail_name):
         return
     if not frappe.db.exists("qp_SP_DocumentDetail", detail_name):
         return
+    current = frappe.db.get_value(
+        "qp_SP_DocumentDetail", detail_name, "nvfac_esta")
+    if current in ("SO", "SR", "PSA", "BCC", "PA", "PR", "A", "R", "FE"):
+        return
 
+    # Llegar sin OC desde el origen no es una transicion: la factura se marca
+    # SO sin agregar "Registrado -> Sin OC" al timeline. El cambio si se
+    # registra cuando el usuario quita una OC existente (ver
+    # purchase_order_reference.assign_purchase_order).
     frappe.db.set_value(
         "qp_SP_DocumentDetail", detail_name, "nvfac_esta", "SO")
-
-    from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
-        RealTimelineAdapter,
-    )
-    RealTimelineAdapter(frappe_module=frappe).set_state(detail_name, "SO")
 
 
 def _unique(items):

@@ -524,14 +524,29 @@ class TestManualPurchaseOrderResync(unittest.TestCase):
         self.assertEqual(row["nvfac_esta"], "SO")
         self.assertEqual(row["qp_manual_purchase_order"], "OC-MANUAL")
 
-    def test_origen_con_oc_gana_y_sale_de_so(self):
+    def test_origen_con_oc_se_suma_a_la_manual_y_sale_de_so(self):
         self._create()
         self._mark_manual()
         self._create(estado="E", orde="OC-REAL")
 
         row = self.store.get("qp_SP_DocumentDetail", self.name)
-        self.assertEqual(row["nvfac_orde"], "OC-REAL")
+        self.assertEqual(row["nvfac_orde"], "OC-REAL, OC-MANUAL")
         self.assertEqual(row["nvfac_esta"], "E")
+
+    def test_usuario_gestiono_oc_no_reinyecta_origen(self):
+        self._create(estado="E", orde="OC-ORIGEN")
+        self.store.set_value(
+            "qp_SP_DocumentDetail", self.name, "nvfac_orde", "OC-NUEVA")
+        self.store.set_value(
+            "qp_SP_DocumentDetail", self.name,
+            "qp_manual_purchase_order", "OC-NUEVA")
+        self.store.set_value(
+            "qp_SP_DocumentDetail", self.name,
+            "qp_manual_po_assigned_at", "2026-12-01 10:00:00")
+        self._create(estado="E", orde="OC-ORIGEN")
+
+        row = self.store.get("qp_SP_DocumentDetail", self.name)
+        self.assertEqual(row["nvfac_orde"], "OC-NUEVA")
 
 
 class TestClearAssignmentOnRegistered(unittest.TestCase):
