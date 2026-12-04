@@ -1863,6 +1863,7 @@ $(document).ready(function () {
     // =====================================================================
     var refPoDocName = null;
     var refPoSelected = {};
+    var refPoLocked = {};
     var refPoPreselected = false;
     window.__refPoOrders = [];
 
@@ -1875,6 +1876,10 @@ $(document).ready(function () {
     }
 
     function toggleRefPo(name) {
+        // La OC que trajo la factura no se puede desasociar.
+        if (refPoLocked[name]) {
+            return;
+        }
         if (refPoSelected[name]) {
             delete refPoSelected[name];
         } else {
@@ -1889,12 +1894,18 @@ $(document).ready(function () {
         refreshRefPoCount();
     }
 
-    // Preselecciona las OC que la factura ya tiene agregadas manualmente para
-    // que al reabrir el modal se sumen nuevas ordenes sin reemplazar las
-    // existentes. Solo corre una vez por apertura: respeta lo que el usuario
-    // destilda al cambiar los filtros.
-    function preselectRefPo(orders) {
-        (orders || []).forEach(function (name) {
+    // Preselecciona las OC que trajo la factura (fijas, no se pueden quitar)
+    // y las agregadas manualmente, para que al reabrir el modal se sumen
+    // nuevas ordenes sin reemplazar las existentes. Solo corre una vez por
+    // apertura: respeta lo que el usuario destilda al cambiar los filtros.
+    function preselectRefPo(manualOrders, declaredOrders) {
+        (declaredOrders || []).forEach(function (name) {
+            if (name) {
+                refPoLocked[name] = true;
+                refPoSelected[name] = true;
+            }
+        });
+        (manualOrders || []).forEach(function (name) {
             if (name) {
                 refPoSelected[name] = true;
             }
@@ -1914,8 +1925,9 @@ $(document).ready(function () {
             return "<strong>" + escapeHtml(order) + "</strong>";
         }).join(", ");
         $notice.html(
-            "La factura indica tener la orden de compra " + escaped +
-            ". Revise si es correcta o seleccione la orden que corresponda."
+            "La factura ya trae la orden de compra " + escaped +
+            ". Se conservar\u00e1 y no se puede quitar; puede agregar m\u00e1s " +
+            "ordenes si lo necesita."
         ).show();
     }
 
@@ -1931,12 +1943,19 @@ $(document).ready(function () {
         rows.forEach(function (order) {
             var name = order.name || "";
             var checked = !!refPoSelected[name];
+            var locked = !!refPoLocked[name];
+            var lockedAttr = locked
+                ? " disabled title=\"OC que trajo la factura (no se puede quitar)\""
+                : "";
+            var lockIcon = locked
+                ? " <span class=\"material-symbols-outlined\" style=\"font-size:15px;vertical-align:middle\" title=\"OC que trajo la factura\">lock</span>"
+                : "";
             var receipts = order.has_receipts
                 ? (String(order.receipt_count || 0) + " (" + fmtMoney(order.unclaimed_total) + " libres)")
                 : "Sin recepciones";
             var $tr = $("<tr class=\"ref-row ref-po-row\" data-order=\"" + escapeHtml(name) + "\">" +
-                "<td class=\"text-center\"><input type=\"checkbox\" class=\"ref-po-check\" data-order=\"" + escapeHtml(name) + "\"" + (checked ? " checked" : "") + "></td>" +
-                "<td>" + escapeHtml(name) + "</td>" +
+                "<td class=\"text-center\"><input type=\"checkbox\" class=\"ref-po-check\" data-order=\"" + escapeHtml(name) + "\"" + (checked ? " checked" : "") + lockedAttr + "></td>" +
+                "<td>" + escapeHtml(name) + lockIcon + "</td>" +
                 "<td>" + escapeHtml(order.transaction_date || "") + "</td>" +
                 "<td>" + escapeHtml(order.oc_type || "") + "</td>" +
                 "<td>" + escapeHtml(order.headquarter || "") + "</td>" +
@@ -1995,7 +2014,10 @@ $(document).ready(function () {
                 var data = response.data || {};
                 window.__refPoOrders = data.orders || [];
                 if (!refPoPreselected) {
-                    preselectRefPo(data.manual_purchase_orders || []);
+                    preselectRefPo(
+                        data.manual_purchase_orders || [],
+                        data.declared_purchase_orders || []
+                    );
                     refPoPreselected = true;
                 }
                 renderRefPoDeclared(data.declared_purchase_orders || []);
@@ -2098,6 +2120,7 @@ $(document).ready(function () {
         event.stopPropagation();
         refPoDocName = $(this).data("name");
         refPoSelected = {};
+        refPoLocked = {};
         refPoPreselected = false;
         $("#reference-po-start").val("");
         $("#reference-po-end").val("");

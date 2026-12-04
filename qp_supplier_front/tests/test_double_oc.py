@@ -23,7 +23,9 @@ from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
     first_purchase_order,
     header_purchase_order,
     is_multiple_purchase_orders,
+    merge_purchase_orders,
     parse_purchase_orders,
+    subtract_purchase_orders,
 )
 
 
@@ -48,6 +50,23 @@ class TestPurchaseOrderParser(unittest.TestCase):
         self.assertEqual(first_purchase_order("OC1, OC2"), "OC1")
         self.assertTrue(is_multiple_purchase_orders("OC1,OC2"))
         self.assertFalse(is_multiple_purchase_orders("OC1"))
+
+    def test_merge_conserva_origen_y_manual(self):
+        self.assertEqual(
+            merge_purchase_orders("OC1", "OC2, OC1"),
+            ["OC1", "OC2"],
+        )
+        self.assertEqual(
+            merge_purchase_orders("OC1, OC2", ["OC2", "OC3"]),
+            ["OC1", "OC2", "OC3"],
+        )
+
+    def test_subtract_quita_solo_las_excluidas(self):
+        self.assertEqual(
+            subtract_purchase_orders("OC1, OC2, OC3", "OC2"),
+            ["OC1", "OC3"],
+        )
+        self.assertEqual(subtract_purchase_orders("OC1", []), ["OC1"])
 
 
 class TestMultiOcAllocation(unittest.TestCase):

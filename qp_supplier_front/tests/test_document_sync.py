@@ -356,11 +356,11 @@ class TestManualPurchaseOrderPreservation(unittest.TestCase):
         self.assertEqual(doc["nvfac_orde"], "OC-MANUAL")
         self.assertEqual(doc["nvfac_esta"], "SO")
 
-    def test_origen_con_oc_gana_y_sale_de_so(self):
+    def test_origen_con_oc_se_suma_a_la_manual_y_sale_de_so(self):
         doc = _AttrDoc(nvfac_esta="SO", qp_manual_purchase_order="OC-MANUAL")
         ds._set_document_detail_fields(
             doc, {"Nvfac_esta": "E", "Nvfac_orde": "OC-REAL"})
-        self.assertEqual(doc["nvfac_orde"], "OC-REAL")
+        self.assertEqual(doc["nvfac_orde"], "OC-REAL, OC-MANUAL")
         self.assertEqual(doc["nvfac_esta"], "E")
 
     def test_resolve_sync_state_protege_so(self):

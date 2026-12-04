@@ -11,6 +11,7 @@ import base64
 import json
 
 from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
+    merge_purchase_orders,
     parse_purchase_orders,
 )
 from qp_supplier_front.uses_cases.documenteme.notification_state import (
@@ -264,8 +265,8 @@ def _apply_manual_po(store, doc, name):
 
     origin_po = str(doc.get("nvfac_orde") or "").strip()
     manual_po = str(previous.get("qp_manual_purchase_order") or "").strip()
-    if not origin_po and manual_po:
-        doc["nvfac_orde"] = manual_po
+    doc["nvfac_orde"] = ", ".join(
+        merge_purchase_orders(origin_po, manual_po))
     if previous.get("nvfac_esta") == "SO":
         doc["nvfac_esta"] = "E" if origin_po else "SO"
     for field in ("qp_manual_purchase_order", "qp_manual_po_assigned_by",
