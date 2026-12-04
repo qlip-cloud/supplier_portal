@@ -36,7 +36,7 @@ def get_assignment_config_options():
                 if sede.get("code")
             ],
             "oc_types": [
-                {"value": NO_APLICA, "label": NO_APLICA}
+                {"value": NO_APLICA, "label": "No aplica (sin OC y sin sede)"}
             ] + [
                 {"value": row.get("name"), "label": row.get("oc_type")}
                 for row in (oc_types or [])
@@ -90,8 +90,9 @@ class qp_SP_AssignmentConfig(Document):
         if self.invoice_type not in INVOICE_TYPES:
             self.invoice_type = INVOICE_TYPE_ALL
 
-        # "No aplica": fila wildcard que se asigna sin importar OC type ni
-        # headquarter (tambien cubre el contado sin OC).
+        # "No aplica": fila "sin OC y sin sede". Es un FALLBACK: se usa solo
+        # cuando la factura no tiene match especifico (sin OC, OC sin
+        # oc_type/sede, tipo desconocido o combinacion no configurada).
         if self.oc_type == NO_APLICA:
             return
 

@@ -97,6 +97,16 @@ class TestResolveAssigneeEmails(unittest.TestCase):
             ["global@x.com"],
         )
 
+    def test_no_inventariable_sin_sede_prefiere_especifica_sobre_fallback(self):
+        rows = [
+            {"headquarter": "", "oc_type": "03", "user_emails": ["ana@x.com"]},
+            {"headquarter": "", "oc_type": "No aplica", "user_emails": ["beto@x.com"]},
+        ]
+        self.assertEqual(
+            resolve_assignee_emails("03", "", self.OC_TYPE_ROWS, rows),
+            ["ana@x.com"],
+        )
+
     def test_oc_type_no_inventariable_sin_config_retorna_vacio(self):
         emails = resolve_assignee_emails("02", "CAL", self.OC_TYPE_ROWS, [])
         self.assertEqual(emails, [])
@@ -127,7 +137,7 @@ class TestResolveAssigneeEmails(unittest.TestCase):
         )
         self.assertEqual(emails, [])
 
-    def test_wildcard_no_aplica_asigna_sin_importar_oc_ni_sede(self):
+    def test_fallback_no_aplica_cuando_no_hay_match_especifico(self):
         rows = [
             {"headquarter": "", "oc_type": "No aplica", "user_emails": ["w@x.com"]},
             {"headquarter": "BOG", "oc_type": "01", "user_emails": ["a@x.com"]},
@@ -153,14 +163,27 @@ class TestResolveAssigneeEmails(unittest.TestCase):
             ["w@x.com"],
         )
 
-    def test_wildcard_se_suma_al_match_exacto(self):
+    def test_no_aplica_no_se_suma_al_match_especifico(self):
         rows = [
             {"headquarter": "", "oc_type": "No aplica", "user_emails": ["w@x.com"]},
             {"headquarter": "BOG", "oc_type": "01", "user_emails": ["a@x.com"]},
         ]
+        # Hay match especifico (01/BOG): el fallback NO participa.
         self.assertEqual(
             resolve_assignee_emails("01", "BOG", self.OC_TYPE_ROWS, rows),
-            ["a@x.com", "w@x.com"],
+            ["a@x.com"],
+        )
+
+    def test_match_especifico_filtrado_no_cae_al_fallback(self):
+        rows = [
+            {"headquarter": "BOG", "oc_type": "01", "user_emails": ["ana@x.com"],
+             "user_preferences": {"ana@x.com": "Con Recepcion"}},
+            {"headquarter": "", "oc_type": "No aplica", "user_emails": ["beto@x.com"]},
+        ]
+        self.assertEqual(
+            resolve_assignee_emails(
+                "01", "BOG", self.OC_TYPE_ROWS, rows, has_receipt=False),
+            [],
         )
 
     def test_roles_se_expanden_via_callback_solo_de_la_fila_match(self):
@@ -197,7 +220,7 @@ class TestResolveAssigneeEmails(unittest.TestCase):
         )
         self.assertEqual(emails, ["rol@x.com", "otro@x.com"])
 
-    def test_wildcard_roles_aplican_al_contado_sin_oc(self):
+    def test_fallback_roles_aplican_al_contado_sin_oc(self):
         rows = [
             {"headquarter": "CAL", "oc_type": "No aplica", "user_emails": [],
              "user_roles": ["Alpla Soporte"]},

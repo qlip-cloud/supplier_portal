@@ -12,6 +12,9 @@ esta cubierta por una combinacion exacta de recepciones no consumidas
   qp_SP_AssignmentConfig. La orden determina ambas dimensiones.
 - No inventariable: la sede exacta de la orden y, ademas, la fila del mismo
   oc_type sin sede (headquarter vacio, si existe). No se cruzan las sedes.
+- Fallback "sin OC y sin sede" (fila catch-all / "No aplica"): se usa solo
+  cuando no hay match especifico (factura sin OC, OC sin oc_type/sede,
+  oc_type desconocido o combinacion no configurada).
 
 Facturas de CONTADO: se asignan (no se aprueban) cuando la regla de rechazo
 activa (proveedor o default MasterSetup) exige OC/recibo y la factura no la
@@ -78,7 +81,7 @@ _MATCHERS = {
 
 
 def _is_wildcard(row):
-    """Fila "No aplica": se asigna sin importar OC type ni headquarter."""
+    """Fila "No aplica": regla fallback (sin OC / OC sin clasificar)."""
     return row.get("oc_type") == NO_APLICA
 
 
@@ -86,6 +89,38 @@ def _is_catch_all(row):
     """Fila catch-all: oc_type vacio (o "No aplica") y sin headquarter."""
     return (not row.get("oc_type") or row.get("oc_type") == NO_APLICA) \
         and not row.get("headquarter")
+
+
+def _is_fallback(row):
+    """Fila "sin OC y sin sede": se usa solo si no hay match especifico."""
+    return _is_wildcard(row) or _is_catch_all(row)
+
+
+def _specific_rows(oc_type, headquarter, oc_type_rows, rows):
+    """Filas que matchean el (oc_type, headquarter) real de la OC."""
+    if oc_type is None:
+        return []
+    inventariable = is_inventariable_oc_type(oc_type, oc_type_rows)
+    if inventariable is None:
+        return []
+    matcher = _MATCHERS[inventariable]
+    return [
+        row for row in rows
+        if matcher(row, oc_type, headquarter)
+    ]
+
+
+def _emails_for_rows(matching, has_receipt, roles_to_users_fn):
+    """Emails y roles de un conjunto de filas ya seleccionado."""
+    emails = _user_emails(matching, has_receipt)
+    roles = _dedupe([
+        role
+        for row in matching
+        for role in (row.get("user_roles") or [])
+    ])
+    if roles and roles_to_users_fn is not None:
+        emails += (roles_to_users_fn(roles) or [])
+    return _dedupe(emails)
 
 
 def _row_matches_invoice_type(row, invoice_type):
@@ -109,9 +144,16 @@ def resolve_assignee_emails(
         roles_to_users_fn=None, has_receipt=None, invoice_type=None):
     """Resuelve los emails destino para una factura.
 
-    Las filas "No aplica" (oc_type = NO_APLICA) son wildcard: se asigna sin
-    importar el OC type ni la sede, tanto para contado sin OC como para
-    cualquier factura con OC. Se suman a las filas con match exacto.
+    Primero busca el match especifico de la OC:
+    - Inventariable: el par exacto (oc_type, sede).
+    - No inventariable: el oc_type, admitiendo ademas la fila del mismo
+      oc_type sin sede ("cualquier sede").
+
+    Si hay match especifico se usan SOLO esas filas. La fila "sin OC y sin
+    sede" (catch-all o "No aplica") es un FALLBACK: se usa unicamente cuando
+    no hay match especifico (factura sin OC, OC sin oc_type/sede, oc_type
+    desconocido o combinacion no configurada). Nunca se suma a un match
+    especifico.
 
     roles_to_users_fn: callback opcional que recibe la lista de roles de las
     filas que hicieron match y devuelve los emails de los usuarios con esos
@@ -130,44 +172,25 @@ def resolve_assignee_emails(
     None desactiva el filtro (comportamiento historico).
     """
     rows = assignment_rows or []
-    wildcards = [row for row in rows if _is_wildcard(row)]
 
-    if oc_type is None:
-        # Factura de contado sin OC: fila catch-all (oc_type y headquarter
-        # vacios) o fila wildcard "No aplica".
-        matching = [
-            row for row in rows if _is_catch_all(row)
-        ] + wildcards
-    else:
-        inventariable = is_inventariable_oc_type(oc_type, oc_type_rows)
-
-        if inventariable is None:
-            if not wildcards:
-                return None
-            matching = wildcards
-        else:
-            matcher = _MATCHERS[inventariable]
-            matching = [
-                row for row in rows
-                if matcher(row, oc_type, headquarter)
-            ] + wildcards
-
-    matching = [
-        row for row in matching
+    specific = [
+        row for row in _specific_rows(oc_type, headquarter, oc_type_rows, rows)
         if _row_matches_invoice_type(row, invoice_type)
     ]
+    if specific:
+        return _emails_for_rows(specific, has_receipt, roles_to_users_fn)
 
-    emails = _user_emails(matching, has_receipt)
+    fallback = [
+        row for row in rows
+        if _is_fallback(row) and _row_matches_invoice_type(row, invoice_type)
+    ]
+    if fallback:
+        return _emails_for_rows(fallback, has_receipt, roles_to_users_fn)
 
-    roles = _dedupe([
-        role
-        for row in matching
-        for role in (row.get("user_roles") or [])
-    ])
-    if roles and roles_to_users_fn is not None:
-        emails += (roles_to_users_fn(roles) or [])
-
-    return _dedupe(emails)
+    if (oc_type is not None
+            and is_inventariable_oc_type(oc_type, oc_type_rows) is None):
+        return None
+    return []
 
 
 def _user_emails(rows, has_receipt):
@@ -216,6 +239,27 @@ def _preference_allows(preference, has_receipt):
     if value == PREF_WITHOUT_RECEIPT:
         return not has_receipt
     return True
+
+
+def merge_user_preferences(child_rows):
+    """Une por email las preferencias de recepcion de una fila de config.
+
+    Si un mismo email se repite con preferencias distintas dentro de la misma
+    fila (p. ej. "Sin Recepcion" y "Con Recepcion"), el usuario acepta ambos
+    tipos de documento y queda "Ambos". La misma preferencia repetida se
+    conserva.
+    """
+    preferences = {}
+    for row in (child_rows or []):
+        email = row.get("user_email")
+        if not email:
+            continue
+        preference = row.get("receipt_preference")
+        if email in preferences and preferences[email] != preference:
+            preferences[email] = PREF_BOTH
+        else:
+            preferences[email] = preference
+    return preferences
 
 
 def _dedupe(items):
