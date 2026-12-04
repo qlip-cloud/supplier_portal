@@ -40,7 +40,7 @@ from qp_supplier_front.uses_cases.documenteme.no_purchase_order import (
     DEFAULT_ASSIGN_WHEN_NO_ACTION,
     INVOICE_TYPE_ALL,
     invoice_type_of,
-    should_assign_without_po,
+    is_pending_purchase_order,
 )
 from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
     parse_purchase_orders,
@@ -357,21 +357,30 @@ def auto_assign(
                 and resolve_rule_fn is not None):
             supplier_rule = resolve_rule_fn(invoice)
 
-        without_po_credit = (
+        already_assigned = (
+            bool(invoice.get("assigned_to"))
+            or bool(invoice.get("has_assigned_users"))
+        )
+        pending_without_po = (
             not cash
-            and should_assign_without_po(
+            and is_pending_purchase_order(
                 invoice,
                 assign_without_po,
                 assign_when_no_action=assign_when_no_action,
                 supplier_rule=supplier_rule,
-                in_queue=invoice.get("in_queue", True),
-                already_assigned=(
-                    bool(invoice.get("assigned_to"))
-                    or bool(invoice.get("has_assigned_users"))
-                ),
                 has_valid_po=bool(valid_orders),
             )
         )
+        should_assign_no_po = (
+            pending_without_po
+            and invoice.get("in_queue", True)
+            and not already_assigned
+        )
+
+        # "Sin OC" es un estado de la factura, no un efecto de la asignacion:
+        # se marca antes y aunque no haya destinatarios resueltos.
+        if pending_without_po and mark_pending_oc_fn is not None:
+            mark_pending_oc_fn(invoice.get("name") or invoice.get("nvfac_nume"))
 
         if cash:
             # Contado: en BC se asigna SIEMPRE porque su aprobacion automatica
@@ -388,12 +397,13 @@ def auto_assign(
                 po_supplier_match_fn=po_supplier_match_fn,
             ):
                 continue
-        elif without_po_credit:
-            pass
+        elif pending_without_po:
+            if not should_assign_no_po:
+                continue
         elif not should_auto_assign(invoice, bank, epsilon):
             continue
 
-        if without_po_credit:
+        if pending_without_po:
             # Credito sin OC: destinatarios de la fila sin OC del tipo
             # "Credito" de qp_SP_AssignmentConfig.
             emails = resolve_emails_fn(
@@ -432,8 +442,6 @@ def auto_assign(
             continue
 
         add_assignees_fn(invoice.get("nvfac_nume"), users)
-        if without_po_credit and mark_pending_oc_fn is not None:
-            mark_pending_oc_fn(invoice.get("name") or invoice.get("nvfac_nume"))
         assigned.append(invoice.get("nvfac_nume"))
 
     return assigned

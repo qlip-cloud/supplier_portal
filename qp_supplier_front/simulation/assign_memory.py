@@ -269,6 +269,8 @@ def memory_mark_pending_oc(store, detail_name):
         return
     old_state = store.get_value(
         "qp_SP_DocumentDetail", detail_name, "nvfac_esta")
+    if old_state in ("SO", "SR", "PSA", "BCC", "PA", "PR", "A", "R", "FE"):
+        return
     store.set_value("qp_SP_DocumentDetail", detail_name, "nvfac_esta", "SO")
     _memory_timeline(store).set_state(
         detail_name, "SO", old_state=old_state)

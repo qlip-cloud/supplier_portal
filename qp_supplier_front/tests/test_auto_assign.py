@@ -701,13 +701,22 @@ class TestAutoAssignWithoutPo(unittest.TestCase):
             "invoice_type": "Credito",
         }])
 
-    def test_flag_on_sin_destinatarios_no_asigna_ni_marca(self):
+    def test_flag_on_sin_destinatarios_no_asigna_pero_marca(self):
         calls, marked, received, callbacks = self._callbacks(
             [self._invoice()], emails=[])
 
         self.assertEqual(auto_assign(**callbacks), [])
         self.assertEqual(calls, [])
-        self.assertEqual(marked, [])
+        self.assertEqual(marked, ["DETAIL-1"])
+
+    def test_flag_on_sin_usuarios_resueltos_marca_igual(self):
+        calls, marked, received, callbacks = self._callbacks(
+            [self._invoice()], emails=["a@x.com"])
+        callbacks["resolve_users_fn"] = lambda resolved: []
+
+        self.assertEqual(auto_assign(**callbacks), [])
+        self.assertEqual(calls, [])
+        self.assertEqual(marked, ["DETAIL-1"])
 
     def test_flag_on_credito_con_oc_usa_flujo_normal(self):
         calls, marked, received, callbacks = self._callbacks(
@@ -762,13 +771,13 @@ class TestAutoAssignWithoutPo(unittest.TestCase):
         self.assertEqual(received[0]["invoice_type"], "Contado")
         self.assertEqual(marked, [])
 
-    def test_flag_on_ya_asignada_no_reasigna(self):
+    def test_flag_on_ya_asignada_no_reasigna_pero_marca(self):
         calls, marked, received, callbacks = self._callbacks(
             [self._invoice(assigned_to="u@x.com")], emails=["a@x.com"])
 
         self.assertEqual(auto_assign(**callbacks), [])
         self.assertEqual(calls, [])
-        self.assertEqual(marked, [])
+        self.assertEqual(marked, ["DETAIL-1"])
 
     def test_knob_futuro_no_action_no_asigna(self):
         rule = lambda doc: {"rule_code": "no_action"}

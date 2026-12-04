@@ -406,6 +406,10 @@ def mark_pending_oc(detail_name):
         return
     if not frappe.db.exists("qp_SP_DocumentDetail", detail_name):
         return
+    current = frappe.db.get_value(
+        "qp_SP_DocumentDetail", detail_name, "nvfac_esta")
+    if current in ("SO", "SR", "PSA", "BCC", "PA", "PR", "A", "R", "FE"):
+        return
 
     frappe.db.set_value(
         "qp_SP_DocumentDetail", detail_name, "nvfac_esta", "SO")

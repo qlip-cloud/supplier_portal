@@ -299,6 +299,20 @@ class TestSimAssignWithoutPoInMemory(unittest.TestCase):
             "SO",
         )
 
+    def test_credito_sin_oc_marca_so_aunque_no_haya_destinatarios(self):
+        name = "{}:{}".format(SIM_NIT, "SIM-CRE-NOOC")
+        self.store.delete("qp_SP_AssignmentConfig", "CFG-SIN-OC-CREDITO")
+        self.store.delete("qp_SP_AssignmentConfig", "CFG-CRE")
+
+        assigned = assign_memory.run_auto_assign(self.store)
+
+        self.assertNotIn(name, assigned)
+        self.assertEqual(
+            self.store.get_value(
+                "qp_SP_DocumentDetail", name, "nvfac_esta"),
+            "SO",
+        )
+
     def test_flag_off_credito_sin_oc_no_se_asigna(self):
         self._set_flag(0)
         name = "{}:{}".format(SIM_NIT, "SIM-CRE-NOOC")
