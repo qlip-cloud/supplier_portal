@@ -363,6 +363,20 @@ class TestManualPurchaseOrderPreservation(unittest.TestCase):
         self.assertEqual(doc["nvfac_orde"], "OC-REAL, OC-MANUAL")
         self.assertEqual(doc["nvfac_esta"], "E")
 
+    def test_usuario_gestiono_oc_no_reinyecta_origen(self):
+        # El usuario quito la OC del origen: el re-sync no debe volver a
+        # agregarla (puede ser un error en el envio).
+        doc = _AttrDoc(
+            nvfac_esta="E",
+            nvfac_orde="OC-NUEVA",
+            qp_manual_purchase_order="OC-NUEVA",
+            qp_manual_po_assigned_at="2026-12-01 10:00:00",
+        )
+        ds._set_document_detail_fields(
+            doc, {"Nvfac_esta": "E", "Nvfac_orde": "OC-ORIGEN"})
+        self.assertEqual(doc["nvfac_orde"], "OC-NUEVA")
+        self.assertEqual(doc["nvfac_esta"], "E")
+
     def test_resolve_sync_state_protege_so(self):
         self.assertEqual(ds._resolve_sync_state("SO", "E", None), "SO")
         self.assertEqual(ds._resolve_sync_state("SO", "A", None), "A")

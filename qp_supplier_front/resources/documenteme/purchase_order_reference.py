@@ -4,19 +4,21 @@ purchase_order_reference.py (documenteme) — infraestructura
 ==========================================================
 Asignacion manual de la(s) OC de una factura de credito.
 
-La factura puede haber llegado sin OC o con una OC del origen: en ambos casos
-el usuario puede agregar mas ordenes. Las OC del origen nunca se desasocian;
-solo se administran las agregadas manualmente.
+La factura puede haber llegado sin OC o con una OC del origen. En ambos casos
+el usuario puede ajustar la seleccion: agregar OC o quitar la que vino mal
+desde el origen (p. ej. un numero equivocado en el envio).
 
 Flujo:
 - get_purchase_order_candidates: OC del proveedor de la factura, con su tipo,
-  sede y estado de recepciones, para que el usuario elija una o varias. Devuelve
-  por separado las OC del origen (`declared_purchase_orders`) y las manuales.
-- assign_purchase_order: valida las OC manuales, las suma a las del origen y
-  persiste la union en nvfac_orde, reasigna al grupo (oc_type, headquarter) de
-  la OC y dispara el pipeline normal (asignar, aprobar, rechazar). El boton
-  "Solo asignar" ejecuta el pipeline automatico; "Asignar y Aprobar" ademas
-  aprueba en el acto, igual que la referencia de una nota credito.
+  sede y estado de recepciones, para que el usuario elija una o varias. Las OC
+  actuales de la factura se devuelven preseleccionadas (aunque no existan como
+  PO valida) para que se puedan quitar.
+- assign_purchase_order: valida la seleccion completa, la persiste en
+  nvfac_orde como la seleccion vigente, reasigna al grupo (oc_type,
+  headquarter) de la OC y dispara el pipeline normal (asignar, aprobar,
+  rechazar). El boton "Solo asignar" ejecuta el pipeline automatico;
+  "Asignar y Aprobar" ademas aprueba en el acto, igual que la referencia de
+  una nota credito.
 
 Reutiliza: parse_purchase_orders, po_supplier_match, get_oc_context, el banco
 de recepciones y el patron de nc_reference.py.
@@ -53,9 +55,7 @@ from qp_supplier_front.uses_cases.documenteme.conversion import (
     is_credit_note,
 )
 from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
-    merge_purchase_orders,
     parse_purchase_orders,
-    subtract_purchase_orders,
 )
 
 ASSIGNABLE_STATES = ("E", "SO")
@@ -86,23 +86,11 @@ def _get_doc(doc_name):
     return frappe.get_doc("qp_SP_DocumentDetail", doc_name)
 
 
-def _original_orders(doc):
-    """OC que trajo la factura desde el origen (no agregadas a mano).
-
-    `nvfac_orde` guarda la union de origen + manual; la OC manual vive aparte
-    en `qp_manual_purchase_order`. La diferencia da las OC de origen, que
-    nunca se pueden quitar al agregar ordenes nuevas.
-    """
-    current = parse_purchase_orders(doc.get("nvfac_orde"))
-    manual = parse_purchase_orders(doc.get("qp_manual_purchase_order"))
-    return subtract_purchase_orders(current, manual)
-
-
 def _validate_scope(doc):
     """Devuelve un mensaje de error o vacio si la factura es asignable.
 
-    Una factura que ya trae OC de origen tambien se puede ampliar: el usuario
-    puede agregar mas OC y las originales se conservan siempre.
+    Una factura que ya trae OC tambien se puede ajustar: el usuario puede
+    agregar OC o quitar las que vinieron mal desde el origen.
     """
     if is_credit_note(doc.get("nvtip_docu")):
         return "Las notas de credito usan la referencia de factura"
@@ -144,6 +132,36 @@ def _order_row(purchase_order):
     }, summary
 
 
+def _with_current_orders(orders, current, doc):
+    """Incluye las OC actuales de la factura aunque no sean candidatas.
+
+    El origen puede venir mal escrito (no existir o no pertenecer al
+    proveedor). Para que el usuario pueda quitarlo desde el modal, se agrega
+    una fila sintetica con solo el numero.
+    """
+    seen = set(order.get("name") for order in orders)
+    rows = []
+    for name in current:
+        if name in seen:
+            continue
+        rows.append({
+            "name": name,
+            "supplier": doc.get("nvpro_ndoc"),
+            "transaction_date": "",
+            "grand_total": None,
+            "oc_type": "",
+            "headquarter": "",
+            "status": "Actual",
+            "is_current": True,
+            "has_receipts": False,
+            "receipt_count": 0,
+            "receipt_total": 0,
+            "unclaimed_count": 0,
+            "unclaimed_total": 0,
+        })
+    return rows + orders
+
+
 @frappe.whitelist()
 def get_purchase_order_candidates(doc_name, search=None, start=None, end=None,
                                   limit=50):
@@ -159,18 +177,17 @@ def get_purchase_order_candidates(doc_name, search=None, start=None, end=None,
             response(400, error)
             return
 
-        # OC de origen (las que trajo la factura) y OC agregadas a mano. El
-        # modal muestra las de origen como fijas y preselecciona las manuales
-        # para que al reabrirlo se puedan agregar mas sin perder las previas.
-        declared = _original_orders(doc)
-        manual = parse_purchase_orders(doc.get("qp_manual_purchase_order"))
+        # OC actuales de la factura (las del origen y las que el usuario haya
+        # dejado). El modal las preselecciona para que se puedan ajustar:
+        # agregar nuevas o quitar las que llegaron mal desde el origen.
+        current = parse_purchase_orders(doc.get("nvfac_orde"))
 
         supplier = get_supplier_by_tax_id(doc.get("nvpro_ndoc"))
         if not supplier:
             response(200, "ok", {
-                "orders": [],
-                "declared_purchase_orders": declared,
-                "manual_purchase_orders": manual,
+                "orders": _with_current_orders([], current, doc),
+                "declared_purchase_orders": current,
+                "manual_purchase_orders": current,
             })
             return
 
@@ -218,9 +235,9 @@ def get_purchase_order_candidates(doc_name, search=None, start=None, end=None,
             orders.append(order)
 
         response(200, "ok", {
-            "orders": orders,
-            "declared_purchase_orders": declared,
-            "manual_purchase_orders": manual,
+            "orders": _with_current_orders(orders, current, doc),
+            "declared_purchase_orders": current,
+            "manual_purchase_orders": current,
         })
 
     except Exception as error:
@@ -248,12 +265,9 @@ def assign_purchase_order(doc_name, purchase_orders, approve="false"):
             response(400, error)
             return
 
-        # La OC de origen nunca se desasocia: se conserva y solo se validan
-        # las ordenes que el usuario agrega a mano.
-        origin = _original_orders(doc)
-        manual = subtract_purchase_orders(selected, origin)
-
-        for order in manual:
+        # La seleccion del usuario es la que manda: puede agregar OC o quitar
+        # la que vino mal desde el origen.
+        for order in selected:
             if not po_exists(order):
                 response(400, "La orden de compra {} no existe".format(order))
                 return
@@ -276,36 +290,30 @@ def assign_purchase_order(doc_name, purchase_orders, approve="false"):
                 )
                 return
 
-        merged = merge_purchase_orders(origin, manual)
         user = frappe.session.user
-        updates = {
-            "qp_manual_purchase_order": ", ".join(manual),
-            "nvfac_orde": ", ".join(merged),
+        frappe.db.set_value("qp_SP_DocumentDetail", doc_name, {
+            "qp_manual_purchase_order": ", ".join(selected),
+            "nvfac_orde": ", ".join(selected),
             "qp_manual_po_assigned_by": user,
             "qp_manual_po_assigned_at": frappe.utils.now(),
-        }
-        if manual:
-            updates["nvfac_esta"] = "E"
-        frappe.db.set_value("qp_SP_DocumentDetail", doc_name, updates)
+            "nvfac_esta": "E",
+        })
 
         from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
             RealTimelineAdapter,
         )
 
         timeline = RealTimelineAdapter(frappe_module=frappe)
-        if manual:
-            timeline.set_state(doc_name, "E")
+        timeline.set_state(doc_name, "E")
 
         reassign = reassign_to_oc_group(doc_name)
         timeline.add_assignment(
-            doc_name, _build_message(manual, user, reassign, origin),
-            user=user)
+            doc_name, _build_message(selected, user, reassign), user=user)
 
         run_auto_assign(doc_names=[doc_name])
 
         payload = {
-            "orders": merged,
-            "manual_orders": manual,
+            "orders": selected,
             "reassign": reassign,
         }
 
@@ -343,15 +351,9 @@ def assign_purchase_order(doc_name, purchase_orders, approve="false"):
             str(error)))
 
 
-def _build_message(orders, user, reassign, origin=None):
-    if orders:
-        message = "OC agregada manualmente: {0} por {1}.".format(
-            ", ".join(orders), user)
-    else:
-        message = "No se agregaron OC manuales."
-    if origin:
-        message += " OC de la factura conservada: {0}.".format(
-            ", ".join(origin))
+def _build_message(orders, user, reassign):
+    message = "OC asignada manualmente: {0} por {1}.".format(
+        ", ".join(orders), user)
     if not reassign.get("reassigned"):
         return message + (
             " No se encontro grupo para la OC; se conservan los asignados "

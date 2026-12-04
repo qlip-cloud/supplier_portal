@@ -50,13 +50,6 @@ def merge_purchase_orders(*values):
     return merged
 
 
-def subtract_purchase_orders(value, exclude):
-    """OC de `value` que no estan en `exclude` (diferencia depurada)."""
-    excluded = set(parse_purchase_orders(exclude))
-    return [order for order in parse_purchase_orders(value)
-            if order not in excluded]
-
-
 def single_purchase_order(value):
     """La OC unica o vacio cuando no hay ninguna o hay varias."""
     orders = parse_purchase_orders(value)

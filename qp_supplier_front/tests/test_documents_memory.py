@@ -533,6 +533,21 @@ class TestManualPurchaseOrderResync(unittest.TestCase):
         self.assertEqual(row["nvfac_orde"], "OC-REAL, OC-MANUAL")
         self.assertEqual(row["nvfac_esta"], "E")
 
+    def test_usuario_gestiono_oc_no_reinyecta_origen(self):
+        self._create(estado="E", orde="OC-ORIGEN")
+        self.store.set_value(
+            "qp_SP_DocumentDetail", self.name, "nvfac_orde", "OC-NUEVA")
+        self.store.set_value(
+            "qp_SP_DocumentDetail", self.name,
+            "qp_manual_purchase_order", "OC-NUEVA")
+        self.store.set_value(
+            "qp_SP_DocumentDetail", self.name,
+            "qp_manual_po_assigned_at", "2026-12-01 10:00:00")
+        self._create(estado="E", orde="OC-ORIGEN")
+
+        row = self.store.get("qp_SP_DocumentDetail", self.name)
+        self.assertEqual(row["nvfac_orde"], "OC-NUEVA")
+
 
 class TestClearAssignmentOnRegistered(unittest.TestCase):
     """Al quedar aprobada (BCC) la factura pierde su asignacion en memoria."""

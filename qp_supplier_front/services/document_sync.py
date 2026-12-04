@@ -439,13 +439,14 @@ def _set_document_detail_fields(doc, document_data):
         current_state, origin_state, origin_ueve
     )
     doc.nvfac_rfec = convert_to_mariadb_datetime(document_data.get("Nvfac_rfec"))
-    # La OC del origen y las OC agregadas a mano se conservan juntas: el
-    # usuario puede sumar ordenes a las que trajo la factura, pero nunca
-    # pierde las del origen en el re-sync.
-    doc.nvfac_orde = ", ".join(
-        merge_purchase_orders(origin_po, manual_po))
-    if doc.nvfac_esta == "SO" and origin_po:
-        doc.nvfac_esta = "E"
+    # Si el usuario ya ajusto las OC, su seleccion manda: puede haber quitado
+    # la OC que vino mal desde el origen y el re-sync no debe reinyectarla.
+    user_managed = bool(str(doc.get("qp_manual_po_assigned_at") or "").strip())
+    if not user_managed:
+        doc.nvfac_orde = ", ".join(
+            merge_purchase_orders(origin_po, manual_po))
+        if doc.nvfac_esta == "SO" and origin_po:
+            doc.nvfac_esta = "E"
     doc.nvfac_rece = document_data.get("Nvfac_rece")
     doc.nvfac_refe = document_data.get("Nvfac_refe")
     doc.nvsuc_codi = document_data.get("Nvsuc_codi")

@@ -222,13 +222,13 @@
    "label": "Nvfac Rfec"
   },
   {
-   "description": "OC(s) del origen m\u00e1s las agregadas manualmente; puede traer varias separadas por coma.",
+   "description": "OC(s) vigentes de la factura (origen ajustado manualmente); puede traer varias separadas por coma.",
    "fieldname": "nvfac_orde",
    "fieldtype": "Small Text",
    "label": "Nvfac Orde"
   },
   {
-   "description": "OC(s) agregadas manualmente por el usuario, adem\u00e1s de las del origen. Se reflejan en nvfac_orde.",
+   "description": "Selecci\u00f3n manual de OC del usuario; puede incluir o excluir las del origen. Se refleja en nvfac_orde.",
    "fieldname": "qp_manual_purchase_order",
    "fieldtype": "Small Text",
    "label": "OC asignada manualmente",
