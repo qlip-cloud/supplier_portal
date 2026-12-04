@@ -83,9 +83,20 @@
                         {% endif %}
                         <button type="button" class="btn btn-danger btn-sm rounded" id="reject-document"
                             title="Rechazar">Rechazar</button>
-                        {% if can_revert_rejection %}
-                        <button type="button" class="btn btn-warning btn-sm rounded" id="revert-reject-document"
-                            title="Revertir rechazo">Revertir</button>
+                        {% if can_revert_rejection or can_revert_creation %}
+                        <div class="dropdown d-inline-block">
+                            <button type="button" class="btn btn-warning btn-sm rounded dropdown-toggle"
+                                id="revert-document" data-toggle="dropdown" aria-haspopup="true"
+                                aria-expanded="false" title="Revertir">Revertir</button>
+                            <div class="dropdown-menu dropdown-menu-right" aria-labelledby="revert-document">
+                                {% if can_revert_rejection %}
+                                <a class="dropdown-item" href="#" id="revert-reject-document">Rechazadas</a>
+                                {% endif %}
+                                {% if can_revert_creation %}
+                                <a class="dropdown-item" href="#" id="revert-creation-document">Creadas</a>
+                                {% endif %}
+                            </div>
+                        </div>
                         {% endif %}
                         <button type="button" class="btn btn-success btn-sm rounded" id="approve-document"
                             data-can-see-all="{{ 1 if can_see_all else 0 }}"

@@ -20,6 +20,7 @@ Frappe se inyecta como mock (sin base de datos), mismo patron que
 `test_revert_reject.py`.
 Ejecutar con: python -m pytest qp_supplier_front/tests/test_revert_creation.py -v
 """
+import json
 import sys
 import unittest
 from unittest.mock import MagicMock, patch
@@ -36,6 +37,10 @@ for _module_name in (
 
 # @frappe.whitelist() debe ser decorador identidad para invocar el endpoint.
 sys.modules["frappe"].whitelist = lambda *a, **k: (lambda fn: fn)
+# parse_json real para el mock de frappe (si no, devuelve un MagicMock).
+sys.modules["frappe"].parse_json = (
+    lambda value: json.loads(value) if isinstance(value, str) else value
+)
 sys.modules.setdefault("requests", MagicMock())
 
 from qp_supplier_front.uses_cases.documenteme.revert_creation import (  # noqa: E402
@@ -286,6 +291,193 @@ class TestRevertCreationResource(unittest.TestCase):
                 resource.revert_creation("D1", "motivo")
             self.assertEqual(response.call_args[0][0], 403, roles)
         self.assertFalse(self.doc.saved)
+
+    # ------------------------------------------------------------------
+    # Reversion por lote (dropdown "Revertir" -> "Creadas")
+    # ------------------------------------------------------------------
+
+    def _docs_by_name(self, docs):
+        frappe.get_doc.side_effect = (
+            lambda doctype, name=None: docs[name]
+        )
+
+    def test_validate_parte_revertibles(self):
+        docs = {
+            "D1": _FakeDoc(name="D1"),
+            "D2": _FakeDoc(state="E", name="D2"),
+        }
+        self._docs_by_name(docs)
+        with patch.object(resource, "response") as response:
+            resource.validate('["D1", "D2"]')
+        self.assertEqual(response.call_args[0][0], 200)
+        data = response.call_args[0][2]
+        self.assertEqual(
+            [item["name"] for item in data["revertible"]], ["D1"]
+        )
+        self.assertEqual(
+            [item["name"] for item in data["skipped"]], ["D2"]
+        )
+        self.assertFalse(data["bc_pending"])
+
+    def test_validate_marca_bc_pending(self):
+        frappe.db.exists.return_value = "PI1"
+        self._docs_by_name({"D1": _FakeDoc(name="D1")})
+        with patch.object(resource, "response") as response:
+            resource.validate('["D1"]')
+        data = response.call_args[0][2]
+        self.assertTrue(data["bc_pending"])
+        self.assertEqual(
+            data["revertible"][0]["mode"], MODE_REQUIRES_BC
+        )
+        self.assertEqual(data["message"], BC_PENDING_MESSAGE)
+
+    def test_validate_sin_seleccion_responde_400(self):
+        with patch.object(resource, "response") as response:
+            resource.validate()
+        self.assertEqual(response.call_args[0][0], 400)
+
+    def test_revierte_lote_de_dos(self):
+        docs = {
+            "D1": _FakeDoc(name="D1"),
+            "D2": _FakeDoc(name="D2"),
+        }
+        self._docs_by_name(docs)
+        r1, r2, r3 = self._patched()
+        with r1 as response, r2 as timeline, r3:
+            resource.revert_creation(
+                doc_names='["D1", "D2"]', motive="lote"
+            )
+        self.assertTrue(docs["D1"].saved)
+        self.assertTrue(docs["D2"].saved)
+        self.assertEqual(response.call_args[0][0], 200)
+        data = response.call_args[0][2]
+        self.assertEqual(sorted(data["reverted"]), ["D1", "D2"])
+        self.assertEqual(data["skipped"], [])
+        self.assertEqual(
+            timeline.return_value.add_assignment.call_count, 2
+        )
+
+    def test_lote_omite_las_no_revertibles(self):
+        docs = {
+            "D1": _FakeDoc(name="D1"),
+            "D2": _FakeDoc(state="E", name="D2"),
+        }
+        self._docs_by_name(docs)
+        r1, r2, r3 = self._patched()
+        with r1 as response, r2, r3:
+            resource.revert_creation(
+                doc_names='["D1", "D2"]', motive="lote"
+            )
+        self.assertTrue(docs["D1"].saved)
+        self.assertFalse(docs["D2"].saved)
+        self.assertEqual(response.call_args[0][0], 200)
+        data = response.call_args[0][2]
+        self.assertEqual(data["reverted"], ["D1"])
+        self.assertEqual(len(data["skipped"]), 1)
+        self.assertEqual(data["skipped"][0]["name"], "D2")
+
+    def test_lote_sin_reversibles_responde_400(self):
+        docs = {"D1": _FakeDoc(state="E", name="D1")}
+        self._docs_by_name(docs)
+        r1, r2, r3 = self._patched()
+        with r1 as response, r2, r3:
+            resource.revert_creation(
+                doc_names='["D1"]', motive="lote"
+            )
+        self.assertEqual(response.call_args[0][0], 400)
+        self.assertFalse(docs["D1"].saved)
+        data = response.call_args[0][2]
+        self.assertEqual(data["performed"], False)
+
+    def test_lote_requires_bc_desvincula_y_continua(self):
+        docs = {
+            "D1": _FakeDoc(name="D1"),
+            "D2": _FakeDoc(name="D2"),
+        }
+        self._docs_by_name(docs)
+        frappe.db.exists.return_value = "PI1"
+        r1, r2, r3 = self._patched()
+        notifier = MagicMock()
+        with patch.object(resource.runtime, "resolve") as resolve, \
+                patch.object(
+                    resource,
+                    "_apply_created_unlink",
+                    return_value="0045130",
+                ) as unlink, r1 as response, r2, r3:
+            resolve.return_value = {"reversal_notifier_fn": notifier}
+            resource.revert_creation(
+                doc_names='["D1", "D2"]', motive="lote"
+            )
+        self.assertEqual(unlink.call_count, 2)
+        self.assertEqual(notifier.call_count, 2)
+        self.assertTrue(docs["D1"].saved)
+        self.assertTrue(docs["D2"].saved)
+        data = response.call_args[0][2]
+        self.assertEqual(data["modes"]["D1"], MODE_REQUIRES_BC)
+        self.assertEqual(response.call_args[0][0], 200)
+
+    def test_lote_permiso_403(self):
+        frappe.get_roles.return_value = ["Administrador Sede Documenteme"]
+        with patch.object(resource, "response") as response:
+            resource.revert_creation(doc_names='["D1"]', motive="m")
+        self.assertEqual(response.call_args[0][0], 403)
+        self.assertFalse(self.doc.saved)
+
+    def test_validate_permiso_403(self):
+        frappe.get_roles.return_value = ["Administrador Compras Documenteme"]
+        with patch.object(resource, "response") as response:
+            resource.validate('["D1"]')
+        self.assertEqual(response.call_args[0][0], 403)
+
+    def test_lote_motivo_obligatorio(self):
+        with patch.object(resource, "response") as response:
+            resource.revert_creation(doc_names='["D1"]', motive="   ")
+        self.assertEqual(response.call_args[0][0], 400)
+        self.assertFalse(self.doc.saved)
+
+    def test_lote_deduplica_nombres(self):
+        doc = _FakeDoc(name="D1")
+        frappe.get_doc.side_effect = lambda doctype, name=None: doc
+        r1, r2, r3 = self._patched()
+        with r1 as response, r2 as timeline, r3:
+            resource.revert_creation(
+                doc_names='["D1", "D1", ""]', motive="m"
+            )
+        data = response.call_args[0][2]
+        self.assertEqual(data["reverted"], ["D1"])
+        self.assertEqual(
+            timeline.return_value.add_assignment.call_count, 1
+        )
+
+    def test_lote_error_inesperado_revierte_todo(self):
+        frappe.get_doc.side_effect = (
+            lambda doctype, name=None: _FakeDoc(name=name)
+        )
+        calls = {"n": 0}
+
+        def fail_on_second(doc):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise RuntimeError("boom")
+
+        with patch.object(
+            resource, "_apply_local_revert", side_effect=fail_on_second
+        ), patch.object(resource, "RealTimelineAdapter"), \
+                patch.object(resource, "response") as response:
+            resource.revert_creation(
+                doc_names='["D1", "D2"]', motive="m"
+            )
+        self.assertEqual(response.call_args[0][0], 500)
+        self.assertTrue(frappe.db.rollback.called)
+        self.assertFalse(frappe.db.commit.called)
+
+    def test_single_conserva_performed_y_mode(self):
+        r1, r2, r3 = self._patched()
+        with r1 as response, r2, r3:
+            resource.revert_creation("D1", "m")
+        data = response.call_args[0][2]
+        self.assertTrue(data["performed"])
+        self.assertEqual(data["mode"], MODE_LOCAL)
 
 
 if __name__ == "__main__":

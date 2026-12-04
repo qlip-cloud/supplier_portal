@@ -31,9 +31,8 @@ MODE_LOCAL = "local"
 MODE_REQUIRES_BC = "requires_bc"
 
 BC_PENDING_MESSAGE = (
-    "Esta factura fue creada por nosotros en BC. Se revertira localmente y "
-    "quedara solo para aprobacion o rechazo manual; el aviso de reversion a "
-    "BC queda pendiente hasta que el servicio este disponible."
+    "Esta factura fue creada por nosotros en BC. No se aviso la reversion "
+    "a BC."
 )
 
 
