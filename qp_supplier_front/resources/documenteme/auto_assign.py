@@ -409,13 +409,12 @@ def mark_pending_oc(detail_name):
     if current in ("SO", "SR", "PSA", "BCC", "PA", "PR", "A", "R", "FE"):
         return
 
+    # Llegar sin OC desde el origen no es una transicion: la factura se marca
+    # SO sin agregar "Registrado -> Sin OC" al timeline. El cambio si se
+    # registra cuando el usuario quita una OC existente (ver
+    # purchase_order_reference.assign_purchase_order).
     frappe.db.set_value(
         "qp_SP_DocumentDetail", detail_name, "nvfac_esta", "SO")
-
-    from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
-        RealTimelineAdapter,
-    )
-    RealTimelineAdapter(frappe_module=frappe).set_state(detail_name, "SO")
 
 
 def _unique(items):

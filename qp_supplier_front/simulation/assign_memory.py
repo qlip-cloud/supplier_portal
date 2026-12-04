@@ -260,7 +260,11 @@ def run_auto_assign(store, doc_names=None):
 
 
 def memory_mark_pending_oc(store, detail_name):
-    """Marca la factura simulada en "SO" (Sin OC) + timeline."""
+    """Marca la factura simulada en "SO" (Sin OC), sin entrada de timeline.
+
+    Llegar sin OC desde el origen no es una transicion: solo se registra
+    cuando el usuario quita una OC existente (assign_purchase_order).
+    """
     if not detail_name:
         return
     if not store.exists("qp_SP_DocumentDetail", detail_name):
@@ -270,15 +274,6 @@ def memory_mark_pending_oc(store, detail_name):
     if old_state in ("SO", "SR", "PSA", "BCC", "PA", "PR", "A", "R", "FE"):
         return
     store.set_value("qp_SP_DocumentDetail", detail_name, "nvfac_esta", "SO")
-    _memory_timeline(store).set_state(
-        detail_name, "SO", old_state=old_state)
-
-
-def _memory_timeline(store):
-    from qp_supplier_front.simulation.timeline_memory import (
-        MemoryTimelineAdapter,
-    )
-    return MemoryTimelineAdapter(store)
 
 
 def _po_exists(store, purchase_order):

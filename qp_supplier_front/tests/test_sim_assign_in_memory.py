@@ -282,6 +282,17 @@ class TestSimAssignWithoutPoInMemory(unittest.TestCase):
         self.assertIn(seeds.ASSIGNEE_EMAIL, users)
         self.assertIn("credito@sim.local", users)
 
+    def test_credito_sin_oc_no_registra_transicion_inicial(self):
+        name = "{}:{}".format(SIM_NIT, "SIM-CRE-NOOC")
+
+        assign_memory.run_auto_assign(self.store)
+
+        entries = self.store.query(
+            "qp_SP_TimelineEntry", filters={"parent": name})
+        state_entries = [
+            row for row in entries if row.get("entry_type") == "estado"]
+        self.assertEqual(state_entries, [])
+
     def test_contado_no_recibe_el_grupo_de_credito(self):
         name = "{}:{}".format(SIM_NIT, "SIM-CAS-NOOC")
         assign_memory.run_auto_assign(self.store)

@@ -361,12 +361,15 @@ class TestAssignPurchaseOrder(unittest.TestCase):
 
     def test_quitar_todas_las_oc_marca_sin_oc(self):
         frappe_mock, response_mock, timeline, approve_core = self._run(
-            doc=_doc(nvfac_orde="OC-ORIGEN"), orders="[]")
+            doc=_doc(nvfac_orde="OC-ORIGEN", nvfac_esta="E"), orders="[]")
         values = frappe_mock.db.set_value.call_args[0][2]
         self.assertEqual(values["qp_manual_purchase_order"], "")
         self.assertEqual(values["nvfac_orde"], "")
         self.assertEqual(values["nvfac_esta"], "SO")
-        timeline.set_state.assert_called_once_with("SUP:FC1", "SO")
+        # Quitar una OC existente si es una transicion: se registra el
+        # estado previo para que el timeline muestre Registrado -> Sin OC.
+        timeline.set_state.assert_called_once_with(
+            "SUP:FC1", "SO", old_state="E")
         self.assertEqual(response_mock.call_args[0][0], 200)
         self.assertTrue(response_mock.call_args[0][2]["cleared"])
         approve_core.assert_not_called()

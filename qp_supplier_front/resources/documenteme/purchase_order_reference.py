@@ -272,6 +272,7 @@ def assign_purchase_order(doc_name, purchase_orders, approve="false"):
         # Sin OC seleccionadas: se quitan todas y la factura queda Sin OC de
         # inmediato (p. ej. la OC del origen vino mal en el envio).
         if not selected:
+            old_state = doc.get("nvfac_esta")
             frappe.db.set_value("qp_SP_DocumentDetail", doc_name, {
                 "qp_manual_purchase_order": "",
                 "nvfac_orde": "",
@@ -279,7 +280,7 @@ def assign_purchase_order(doc_name, purchase_orders, approve="false"):
                 "qp_manual_po_assigned_at": frappe.utils.now(),
                 "nvfac_esta": "SO",
             })
-            timeline.set_state(doc_name, "SO")
+            timeline.set_state(doc_name, "SO", old_state=old_state)
             timeline.add_assignment(
                 doc_name, _build_clear_message(user), user=user)
             run_auto_assign(doc_names=[doc_name])

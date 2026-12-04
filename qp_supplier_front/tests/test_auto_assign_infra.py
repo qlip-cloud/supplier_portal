@@ -573,12 +573,13 @@ class TestMarkPendingOc(unittest.TestCase):
             infra.mark_pending_oc("DETAIL-1")
         return frappe_mock, timeline_cls
 
-    def test_desde_e_marca_so_y_registra_timeline(self):
+    def test_desde_e_marca_so_sin_timeline_para_sin_oc_inicial(self):
         frappe_mock, timeline_cls = self._run("E")
+        # Llegar sin OC desde el origen no es una transicion: solo se cambia
+        # el estado, sin entrada "Registrado -> Sin OC".
         frappe_mock.db.set_value.assert_called_once_with(
             "qp_SP_DocumentDetail", "DETAIL-1", "nvfac_esta", "SO")
-        timeline_cls.return_value.set_state.assert_called_once_with(
-            "DETAIL-1", "SO")
+        timeline_cls.assert_not_called()
 
     def test_ya_so_no_reescribe_ni_duplica_timeline(self):
         frappe_mock, timeline_cls = self._run("SO")
