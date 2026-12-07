@@ -50,7 +50,7 @@ específica → general (sede, luego oc_type) → global.
 - **T5** (S2, S13, S16): `is_oc_user` en `qp_SP_AssignmentConfig`, `validate()` para fila general, alertas deduplicadas; tests. Route: inline. Status: done.
 - **T6** (D5): `reassign_to_oc_group` con usuario de OC; tests. Route: inline. Status: done.
 - **T7** (S17, D1): Simulación (`assign_memory`; collection sin cambios) y tests de simulación. Route: inline. Status: done.
-- **T8**: Documentación (`docs/ASIGNACION-AUTOMATICA-DOCUMENTEME.md`; skill/AGENTS se consulta al cierre). Route: inline. Status: done.
+- **T8**: Documentación (`docs/ASIGNACION-AUTOMATICA-DOCUMENTEME.md`, skill `documenteme` y `AGENTS.md`). Route: inline. Status: done. Nota: `docs/`, `.opencode/` y `AGENTS.md` están en `.gitignore`; las actualizaciones quedan locales.
 
 ## Verification
 
