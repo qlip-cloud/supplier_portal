@@ -69,6 +69,30 @@ class TestAssignmentConfigInvoiceType(unittest.TestCase):
         self.assertEqual(doc.invoice_type, "Todos")
         frappe_mock.throw.assert_not_called()
 
+    def test_fila_general_sede_sin_oc_type(self):
+        doc = _doc(headquarter="BOG", oc_type="", invoice_type="")
+        with patch.object(module, "frappe") as frappe_mock:
+            module.qp_SP_AssignmentConfig.validate(doc)
+        self.assertEqual(doc.headquarter, "BOG")
+        self.assertEqual(doc.invoice_type, "Todos")
+        frappe_mock.throw.assert_not_called()
+
+    def test_fila_general_oc_type_inventariable(self):
+        doc = _doc(oc_type="01", headquarter="", invoice_type="")
+        with patch.object(module, "frappe") as frappe_mock:
+            frappe_mock.get_all.return_value = [
+                {"name": "01", "oc_type": "01 INFRAESTRUCTURA"}]
+            module.qp_SP_AssignmentConfig.validate(doc)
+        self.assertEqual(doc.oc_type, "01")
+        frappe_mock.throw.assert_not_called()
+
+    def test_headquarter_no_aplica_se_normaliza_vacio(self):
+        doc = _doc(headquarter="No aplica", oc_type="01")
+        with patch.object(module, "frappe") as frappe_mock:
+            frappe_mock.get_all.return_value = []
+            module.qp_SP_AssignmentConfig.validate(doc)
+        self.assertEqual(doc.headquarter, "")
+
 
 if __name__ == "__main__":
     unittest.main()
