@@ -36,6 +36,20 @@ def is_multiple_purchase_orders(value):
     return len(parse_purchase_orders(value)) > 1
 
 
+def merge_purchase_orders(*values):
+    """Union depurada de varias fuentes de OC, conservando el orden.
+
+    Se usa para mantener juntas la OC que trae la factura (origen) y las OC
+    agregadas manualmente por el usuario sin perder ninguna de las dos.
+    """
+    merged = []
+    for value in values:
+        for order in parse_purchase_orders(value):
+            if order not in merged:
+                merged.append(order)
+    return merged
+
+
 def single_purchase_order(value):
     """La OC unica o vacio cuando no hay ninguna o hay varias."""
     orders = parse_purchase_orders(value)

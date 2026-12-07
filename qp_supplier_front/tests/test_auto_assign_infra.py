@@ -556,3 +556,37 @@ class TestRunAutoAssignCashFlag(unittest.TestCase):
 
     def test_gp_conserva_regla_de_contado(self):
         self.assertFalse(self._run("GP")["cash_always_assign"])
+
+
+class TestMarkPendingOc(unittest.TestCase):
+    """El estado "Sin OC" se marca por la condicion, sin depender de asignar."""
+
+    def _run(self, current_state):
+        frappe_mock = MagicMock()
+        frappe_mock.db.exists.return_value = True
+        frappe_mock.db.get_value.return_value = current_state
+        with patch.object(infra, "frappe", frappe_mock), \
+             patch(
+                 "qp_supplier_front.infrastructure.adapters.timeline_adapter."
+                 "RealTimelineAdapter"
+             ) as timeline_cls:
+            infra.mark_pending_oc("DETAIL-1")
+        return frappe_mock, timeline_cls
+
+    def test_desde_e_marca_so_sin_timeline_para_sin_oc_inicial(self):
+        frappe_mock, timeline_cls = self._run("E")
+        # Llegar sin OC desde el origen no es una transicion: solo se cambia
+        # el estado, sin entrada "Registrado -> Sin OC".
+        frappe_mock.db.set_value.assert_called_once_with(
+            "qp_SP_DocumentDetail", "DETAIL-1", "nvfac_esta", "SO")
+        timeline_cls.assert_not_called()
+
+    def test_ya_so_no_reescribe_ni_duplica_timeline(self):
+        frappe_mock, timeline_cls = self._run("SO")
+        frappe_mock.db.set_value.assert_not_called()
+        timeline_cls.return_value.set_state.assert_not_called()
+
+    def test_estado_avanzado_no_se_degrada(self):
+        frappe_mock, timeline_cls = self._run("A")
+        frappe_mock.db.set_value.assert_not_called()
+        timeline_cls.return_value.set_state.assert_not_called()

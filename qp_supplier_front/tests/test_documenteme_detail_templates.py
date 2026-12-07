@@ -132,11 +132,20 @@ class TestDetailTemplates(unittest.TestCase):
         row["qp_manual_purchase_order"] = ", ".join(row["ordenes_compra"])
         html = self._render_row(True, row=row)
         self.assertIn("btn-control-purchase-order", html)
-        self.assertIn("Asignar Orden", html)
+        self.assertIn("Agregar Orden", html)
         self.assertIn("Agregar orden de compra", html)
         self.assertIn("OC001, OC002, OC003", html)
         self.assertIn("+2", html)
         self.assertNotIn("oc-count", html)
+
+    def test_detalle_con_oc_de_origen_muestra_boton_agregar(self):
+        row = _row(True)
+        row["nvfac_esta"] = "E"
+        row["qp_manual_purchase_order"] = ""
+        html = self._render_row(True, row=row)
+        self.assertIn("btn-control-purchase-order", html)
+        self.assertIn("Agregar orden de compra", html)
+        self.assertIn("OC001, OC002, OC003", html)
 
     def test_fila_inline_mantiene_banco_y_productos(self):
         html = self._render_row(False)

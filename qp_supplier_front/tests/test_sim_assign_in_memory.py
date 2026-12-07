@@ -282,6 +282,17 @@ class TestSimAssignWithoutPoInMemory(unittest.TestCase):
         self.assertIn(seeds.ASSIGNEE_EMAIL, users)
         self.assertIn("credito@sim.local", users)
 
+    def test_credito_sin_oc_no_registra_transicion_inicial(self):
+        name = "{}:{}".format(SIM_NIT, "SIM-CRE-NOOC")
+
+        assign_memory.run_auto_assign(self.store)
+
+        entries = self.store.query(
+            "qp_SP_TimelineEntry", filters={"parent": name})
+        state_entries = [
+            row for row in entries if row.get("entry_type") == "estado"]
+        self.assertEqual(state_entries, [])
+
     def test_contado_no_recibe_el_grupo_de_credito(self):
         name = "{}:{}".format(SIM_NIT, "SIM-CAS-NOOC")
         assign_memory.run_auto_assign(self.store)
@@ -294,6 +305,20 @@ class TestSimAssignWithoutPoInMemory(unittest.TestCase):
         self.assertIn(seeds.ASSIGNEE_EMAIL, users)
         self.assertNotIn("credito@sim.local", users)
         self.assertNotEqual(
+            self.store.get_value(
+                "qp_SP_DocumentDetail", name, "nvfac_esta"),
+            "SO",
+        )
+
+    def test_credito_sin_oc_marca_so_aunque_no_haya_destinatarios(self):
+        name = "{}:{}".format(SIM_NIT, "SIM-CRE-NOOC")
+        self.store.delete("qp_SP_AssignmentConfig", "CFG-SIN-OC-CREDITO")
+        self.store.delete("qp_SP_AssignmentConfig", "CFG-CRE")
+
+        assigned = assign_memory.run_auto_assign(self.store)
+
+        self.assertNotIn(name, assigned)
+        self.assertEqual(
             self.store.get_value(
                 "qp_SP_DocumentDetail", name, "nvfac_esta"),
             "SO",

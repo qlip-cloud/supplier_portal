@@ -123,8 +123,7 @@ class TestPreferenceAllows(unittest.TestCase):
         rows = [
             _row(["a@x.com"], {"a@x.com": "Sin Recepcion"}),
             _row(["a@x.com", "b@x.com"],
-                 {"a@x.com": "Ambos", "b@x.com": "Sin Recepcion"},
-                 oc_type="No aplica"),
+                 {"a@x.com": "Ambos", "b@x.com": "Sin Recepcion"}),
         ]
         self.assertEqual(
             resolve_assignee_emails("01", "BOG", OC_TYPE_ROWS, rows,

@@ -12,6 +12,7 @@ import unittest
 from qp_supplier_front.uses_cases.documenteme.auto_assign import (
     auto_assign,
     is_inventariable_oc_type,
+    merge_user_preferences,
     resolve_assignee_emails,
     should_auto_assign,
 )
@@ -97,6 +98,16 @@ class TestResolveAssigneeEmails(unittest.TestCase):
             ["global@x.com"],
         )
 
+    def test_no_inventariable_sin_sede_prefiere_especifica_sobre_fallback(self):
+        rows = [
+            {"headquarter": "", "oc_type": "03", "user_emails": ["ana@x.com"]},
+            {"headquarter": "", "oc_type": "No aplica", "user_emails": ["beto@x.com"]},
+        ]
+        self.assertEqual(
+            resolve_assignee_emails("03", "", self.OC_TYPE_ROWS, rows),
+            ["ana@x.com"],
+        )
+
     def test_oc_type_no_inventariable_sin_config_retorna_vacio(self):
         emails = resolve_assignee_emails("02", "CAL", self.OC_TYPE_ROWS, [])
         self.assertEqual(emails, [])
@@ -127,7 +138,7 @@ class TestResolveAssigneeEmails(unittest.TestCase):
         )
         self.assertEqual(emails, [])
 
-    def test_wildcard_no_aplica_asigna_sin_importar_oc_ni_sede(self):
+    def test_fallback_no_aplica_cuando_no_hay_match_especifico(self):
         rows = [
             {"headquarter": "", "oc_type": "No aplica", "user_emails": ["w@x.com"]},
             {"headquarter": "BOG", "oc_type": "01", "user_emails": ["a@x.com"]},
@@ -153,14 +164,27 @@ class TestResolveAssigneeEmails(unittest.TestCase):
             ["w@x.com"],
         )
 
-    def test_wildcard_se_suma_al_match_exacto(self):
+    def test_no_aplica_no_se_suma_al_match_especifico(self):
         rows = [
             {"headquarter": "", "oc_type": "No aplica", "user_emails": ["w@x.com"]},
             {"headquarter": "BOG", "oc_type": "01", "user_emails": ["a@x.com"]},
         ]
+        # Hay match especifico (01/BOG): el fallback NO participa.
         self.assertEqual(
             resolve_assignee_emails("01", "BOG", self.OC_TYPE_ROWS, rows),
-            ["a@x.com", "w@x.com"],
+            ["a@x.com"],
+        )
+
+    def test_match_especifico_filtrado_no_cae_al_fallback(self):
+        rows = [
+            {"headquarter": "BOG", "oc_type": "01", "user_emails": ["ana@x.com"],
+             "user_preferences": {"ana@x.com": "Con Recepcion"}},
+            {"headquarter": "", "oc_type": "No aplica", "user_emails": ["beto@x.com"]},
+        ]
+        self.assertEqual(
+            resolve_assignee_emails(
+                "01", "BOG", self.OC_TYPE_ROWS, rows, has_receipt=False),
+            [],
         )
 
     def test_roles_se_expanden_via_callback_solo_de_la_fila_match(self):
@@ -197,7 +221,7 @@ class TestResolveAssigneeEmails(unittest.TestCase):
         )
         self.assertEqual(emails, ["rol@x.com", "otro@x.com"])
 
-    def test_wildcard_roles_aplican_al_contado_sin_oc(self):
+    def test_fallback_roles_aplican_al_contado_sin_oc(self):
         rows = [
             {"headquarter": "CAL", "oc_type": "No aplica", "user_emails": [],
              "user_roles": ["Alpla Soporte"]},
@@ -214,6 +238,35 @@ class TestResolveAssigneeEmails(unittest.TestCase):
         ]
         emails = resolve_assignee_emails(None, None, self.OC_TYPE_ROWS, rows)
         self.assertEqual(emails, ["a@x.com"])
+
+
+class TestMergeUserPreferences(unittest.TestCase):
+
+    def test_email_repetido_con_preferencias_distintas_queda_ambos(self):
+        rows = [
+            {"user_email": "a@x.com", "receipt_preference": "Sin Recepcion"},
+            {"user_email": "a@x.com", "receipt_preference": "Con Recepcion"},
+        ]
+        self.assertEqual(
+            merge_user_preferences(rows), {"a@x.com": "Ambos"})
+
+    def test_email_repetido_con_misma_preferencia_se_conserva(self):
+        rows = [
+            {"user_email": "a@x.com", "receipt_preference": "Sin Recepcion"},
+            {"user_email": "a@x.com", "receipt_preference": "Sin Recepcion"},
+        ]
+        self.assertEqual(
+            merge_user_preferences(rows), {"a@x.com": "Sin Recepcion"})
+
+    def test_emails_distintos_se_conservan(self):
+        rows = [
+            {"user_email": "a@x.com", "receipt_preference": "Con Recepcion"},
+            {"user_email": "b@x.com", "receipt_preference": "Sin Recepcion"},
+        ]
+        self.assertEqual(merge_user_preferences(rows), {
+            "a@x.com": "Con Recepcion",
+            "b@x.com": "Sin Recepcion",
+        })
 
 
 class TestShouldAutoAssign(unittest.TestCase):
@@ -701,13 +754,22 @@ class TestAutoAssignWithoutPo(unittest.TestCase):
             "invoice_type": "Credito",
         }])
 
-    def test_flag_on_sin_destinatarios_no_asigna_ni_marca(self):
+    def test_flag_on_sin_destinatarios_no_asigna_pero_marca(self):
         calls, marked, received, callbacks = self._callbacks(
             [self._invoice()], emails=[])
 
         self.assertEqual(auto_assign(**callbacks), [])
         self.assertEqual(calls, [])
-        self.assertEqual(marked, [])
+        self.assertEqual(marked, ["DETAIL-1"])
+
+    def test_flag_on_sin_usuarios_resueltos_marca_igual(self):
+        calls, marked, received, callbacks = self._callbacks(
+            [self._invoice()], emails=["a@x.com"])
+        callbacks["resolve_users_fn"] = lambda resolved: []
+
+        self.assertEqual(auto_assign(**callbacks), [])
+        self.assertEqual(calls, [])
+        self.assertEqual(marked, ["DETAIL-1"])
 
     def test_flag_on_credito_con_oc_usa_flujo_normal(self):
         calls, marked, received, callbacks = self._callbacks(
@@ -762,13 +824,13 @@ class TestAutoAssignWithoutPo(unittest.TestCase):
         self.assertEqual(received[0]["invoice_type"], "Contado")
         self.assertEqual(marked, [])
 
-    def test_flag_on_ya_asignada_no_reasigna(self):
+    def test_flag_on_ya_asignada_no_reasigna_pero_marca(self):
         calls, marked, received, callbacks = self._callbacks(
             [self._invoice(assigned_to="u@x.com")], emails=["a@x.com"])
 
         self.assertEqual(auto_assign(**callbacks), [])
         self.assertEqual(calls, [])
-        self.assertEqual(marked, [])
+        self.assertEqual(marked, ["DETAIL-1"])
 
     def test_knob_futuro_no_action_no_asigna(self):
         rule = lambda doc: {"rule_code": "no_action"}
