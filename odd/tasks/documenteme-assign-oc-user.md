@@ -69,6 +69,8 @@ específica → general (sede, luego oc_type) → global.
 - `python -m unittest qp_supplier_front.tests.test_collection_sim_in_memory` → 18 OK.
 - `python -m unittest qp_supplier_front.tests.test_collection_scenario_in_memory` → 3 OK.
 - Known environmental failure (pre-existing, unrelated): `test_sim_reject_in_memory::test_contado_con_oc_queda_e_y_credito_sin_oc_r` under plain unittest lacks a Frappe request session (`frappe.session`).
+- Independent verifier: no blockers. Advisories fixed: alert dedupe compares the sanitized message; a level with configured users filtered by `receipt_preference` no longer emits the false "no users configured" alert; module docstring updated.
+- `gentle-ai review assess --base-ref HEAD~1 --committed-only` → `risk: medium`, `review_due: false` (`under_budget`). No native review started.
 
 ## Log
 
