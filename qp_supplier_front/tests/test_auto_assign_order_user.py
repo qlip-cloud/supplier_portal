@@ -105,6 +105,48 @@ class TestResolveOcUserEmail(unittest.TestCase):
         frappe_mock.db.get_value.assert_not_called()
 
 
+class TestResolveOcUserState(unittest.TestCase):
+
+    def _run(self, mapping, exists=True, enabled=True):
+        frappe_mock = MagicMock()
+
+        def _get_value(doctype, *args, **kwargs):
+            if doctype == infra.HOMOLOGATION_DOCTYPE:
+                return mapping
+            if doctype == "User":
+                return enabled
+            return None
+
+        frappe_mock.db.get_value.side_effect = _get_value
+        frappe_mock.db.exists.return_value = exists
+        with patch.object(infra, "frappe", frappe_mock):
+            return infra.resolve_oc_user("U1")
+
+    def test_homologado_registrado_y_habilitado(self):
+        state = self._run("ana@x.com")
+        self.assertTrue(state["homologated"])
+        self.assertTrue(state["registered"])
+        self.assertTrue(state["enabled"])
+        self.assertEqual(state["email"], "ana@x.com")
+
+    def test_sin_mapeo(self):
+        state = self._run(None)
+        self.assertFalse(state["homologated"])
+        self.assertIsNone(state["email"])
+
+    def test_correo_no_registrado(self):
+        state = self._run("ana@x.com", exists=False)
+        self.assertTrue(state["homologated"])
+        self.assertFalse(state["registered"])
+        self.assertFalse(state["enabled"])
+
+    def test_usuario_deshabilitado(self):
+        state = self._run("ana@x.com", enabled=0)
+        self.assertTrue(state["homologated"])
+        self.assertTrue(state["registered"])
+        self.assertFalse(state["enabled"])
+
+
 class TestInsertAlertOnce(unittest.TestCase):
 
     def test_inserta_si_no_hay_abierta(self):

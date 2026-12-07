@@ -219,10 +219,13 @@ def _assignment_plan(store, oc_type, headquarter, has_receipt=None,
         invoice_type=invoice_type)
 
 
-def _oc_user_email(store, oc_user_id):
+def _oc_user_state(store, oc_user_id):
     user_id = (oc_user_id or "").strip()
     if not user_id:
-        return None
+        return {
+            "user_id": "", "email": None, "homologated": False,
+            "registered": False, "enabled": False,
+        }
     rows = store.query(
         "qp_SP_OCUserHomologation",
         filters={"user_id": user_id},
@@ -230,13 +233,23 @@ def _oc_user_email(store, oc_user_id):
         limit=1,
     )
     if not rows:
-        return None
+        return {
+            "user_id": user_id, "email": None, "homologated": False,
+            "registered": False, "enabled": False,
+        }
     email = rows[0].get("user")
-    if not email or not store.exists("User", email):
-        return None
-    if not store.get_value("User", email, "enabled"):
-        return None
-    return email
+    if not email:
+        return {
+            "user_id": user_id, "email": None, "homologated": False,
+            "registered": False, "enabled": False,
+        }
+    registered = bool(store.exists("User", email))
+    enabled = bool(
+        registered and store.get_value("User", email, "enabled"))
+    return {
+        "user_id": user_id, "email": email, "homologated": True,
+        "registered": registered, "enabled": enabled,
+    }
 
 
 def _assignment_alert(store, detail_name, message, alert_type="ErrorUrgente"):
@@ -319,7 +332,7 @@ def run_auto_assign(store, doc_names=None):
         resolve_assignment_fn=lambda oc_type, hq, has_receipt=None, invoice_type=None: _assignment_plan(
             store, oc_type, hq, has_receipt=has_receipt,
             invoice_type=invoice_type),
-        resolve_oc_user_fn=lambda user_id: _oc_user_email(store, user_id),
+        resolve_oc_user_fn=lambda user_id: _oc_user_state(store, user_id),
         add_alert_fn=lambda detail, message, alert_type: _assignment_alert(
             store, detail, message, alert_type),
         resolve_users_fn=lambda emails: _assignee_users(store, emails),

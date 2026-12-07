@@ -486,6 +486,47 @@ def _non_homologated_message(user_id, fullname):
     return "No se asignó al usuario {0} porque no está homologado.".format(user_id)
 
 
+def _not_registered_message(email, fullname):
+    name = (fullname or "").strip()
+    if name:
+        return ("No se asignó al usuario {0} ({1}) porque el correo no está "
+                "registrado como usuario.").format(name, email)
+    return ("No se asignó al correo {0} porque no está registrado como "
+            "usuario.").format(email)
+
+
+def _disabled_message(email, fullname):
+    name = (fullname or "").strip()
+    if name:
+        return ("No se asignó al usuario {0} ({1}) porque el usuario está "
+                "deshabilitado.").format(name, email)
+    return ("No se asignó al correo {0} porque el usuario está "
+            "deshabilitado.").format(email)
+
+
+def _oc_user_state(result):
+    """Normaliza el resultado del callback de usuario de la OC.
+
+    Acepta un email (string) para compatibilidad o un dict con
+    homologated/registered/enabled/email.
+    """
+    if isinstance(result, dict):
+        return result
+    if result:
+        return {
+            "email": result,
+            "homologated": True,
+            "registered": True,
+            "enabled": True,
+        }
+    return {
+        "email": None,
+        "homologated": False,
+        "registered": False,
+        "enabled": False,
+    }
+
+
 def _no_users_message(plan):
     return "La configuración {0}/{1} no tiene usuarios configurados.".format(
         plan.get("sede") or NO_APLICA,
@@ -505,16 +546,32 @@ def _emails_for_plan(plan, oc_user_id, oc_user_fullname,
             add_alert_fn(detail_name, _no_users_message(plan), "ErrorUrgente")
         return emails
 
-    homologated = resolve_oc_user_fn(oc_user_id) if resolve_oc_user_fn else None
-    if homologated:
-        return [homologated]
+    state = _oc_user_state(
+        resolve_oc_user_fn(oc_user_id) if resolve_oc_user_fn else None)
+    email = state.get("email")
+    if (state.get("homologated") and email
+            and state.get("registered") and state.get("enabled")):
+        return [email]
 
     if add_alert_fn:
-        add_alert_fn(
-            detail_name,
-            _non_homologated_message(oc_user_id, oc_user_fullname),
-            "ErrorUrgente",
-        )
+        if not state.get("homologated"):
+            add_alert_fn(
+                detail_name,
+                _non_homologated_message(oc_user_id, oc_user_fullname),
+                "ErrorUrgente",
+            )
+        elif email and not state.get("registered"):
+            add_alert_fn(
+                detail_name,
+                _not_registered_message(email, oc_user_fullname),
+                "ErrorUrgente",
+            )
+        elif email and not state.get("enabled"):
+            add_alert_fn(
+                detail_name,
+                _disabled_message(email, oc_user_fullname),
+                "ErrorUrgente",
+            )
         if not emails and not plan.get("has_configured_users"):
             add_alert_fn(detail_name, _no_users_message(plan), "ErrorUrgente")
     return emails
