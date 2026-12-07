@@ -124,5 +124,51 @@ class TestRejectValidateResource(unittest.TestCase):
         self.assertEqual(response.call_args[0][0], 403)
 
 
+class TestReleaseClaimedReceipts(unittest.TestCase):
+    """El rechazo libera el banco por monto y el banco por producto."""
+
+    def setUp(self):
+        frappe.reset_mock()
+
+    def _patched(self):
+        return (
+            patch(
+                "qp_supplier_front.infrastructure.adapters."
+                "receipt_claim_adapter.claimed_receipt_names",
+                return_value=["R1"],
+            ),
+            patch(
+                "qp_supplier_front.infrastructure.adapters."
+                "receipt_claim_adapter.release_receipts",
+            ),
+            patch(
+                "qp_supplier_front.infrastructure.adapters."
+                "receipt_consumption_adapter.release_invoice_consumptions",
+            ),
+        )
+
+    def test_libera_recibos_y_consumos(self):
+        doc = _FakeDoc("D1", "F1", "E")
+        p1, p2, p3 = self._patched()
+        with p1 as claimed, p2 as release, p3 as release_consumptions:
+            base._release_claimed_receipts(doc)
+        claimed.assert_called_once_with("F1", frappe_module=frappe)
+        release.assert_called_once_with(doc, ["R1"], frappe_module=frappe)
+        release_consumptions.assert_called_once_with(
+            doc, frappe_module=frappe
+        )
+
+    def test_sin_recibos_reclamados_igual_libera_consumos(self):
+        doc = _FakeDoc("D1", "F1", "E")
+        p1, p2, p3 = self._patched()
+        with p1 as claimed, p2 as release, p3 as release_consumptions:
+            claimed.return_value = []
+            base._release_claimed_receipts(doc)
+        release.assert_not_called()
+        release_consumptions.assert_called_once_with(
+            doc, frappe_module=frappe
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

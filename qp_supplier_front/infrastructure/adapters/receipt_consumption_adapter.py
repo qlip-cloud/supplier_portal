@@ -199,6 +199,27 @@ def release_lines(doc, frappe_module=None):
     return True
 
 
+def release_invoice_consumptions(doc, frappe_module=None):
+    """Libera TODOS los consumos activos de la factura.
+
+    En el banco por producto el vinculo factura->recibo vive en
+    `qp_SP_ReceiptLineConsumption` (no en `Purchase Receipt.qp_invoice`). Una
+    factura que deja de estar activa (rechazo, reversion de creacion, cierre
+    externo) no debe seguir reteniendo lineas de recepcion: se cancelan tanto
+    las reservas (`Reservado`) como los consumos ya aplicados (`Consumido`).
+    """
+    frappe = _frappe(frappe_module)
+    invoice_doc = doc.get("name")
+    if not invoice_doc:
+        return 0
+    frappe.db.sql(
+        "UPDATE `tabqp_SP_ReceiptLineConsumption` SET status = 'Cancelado' "
+        "WHERE invoice_doc = %s AND status IN ('Reservado', 'Consumido')",
+        [invoice_doc],
+    )
+    return True
+
+
 def consume_lines(doc, frappe_module=None):
     """Marca como consumidas las reservas de la factura (post-aprobacion)."""
     frappe = _frappe(frappe_module)

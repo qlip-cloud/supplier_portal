@@ -147,6 +147,28 @@ class ReserveLinesTest(unittest.TestCase):
         self.assertEqual(frappe.inserted, [])
 
 
+class ReleaseInvoiceConsumptionsTest(unittest.TestCase):
+    """Al rechazar/revertir/cerrar una factura se liberan sus consumos activos."""
+
+    def test_cancela_reservado_y_consumido(self):
+        frappe = _frappe(consumptions=[
+            {"receipt_item": "R1", "qty": 30, "status": "Reservado"},
+            {"receipt_item": "R1", "qty": 70, "status": "Consumido"},
+        ])
+        adapter.release_invoice_consumptions(DOC, frappe_module=frappe)
+        query, params = frappe.db.locks[-1]
+        self.assertIn("status = 'Cancelado'", query)
+        self.assertIn("'Reservado'", query)
+        self.assertIn("'Consumido'", query)
+        self.assertEqual(params, ["DOC-1"])
+
+    def test_sin_invoice_doc_no_actualiza(self):
+        frappe = _frappe()
+        adapter.release_invoice_consumptions(
+            {"name": None}, frappe_module=frappe)
+        self.assertEqual(frappe.db.locks, [])
+
+
 class AllocationForInvoiceTest(unittest.TestCase):
 
     def test_tramos_desde_reservas(self):

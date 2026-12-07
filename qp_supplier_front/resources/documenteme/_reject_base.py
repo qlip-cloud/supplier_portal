@@ -124,17 +124,24 @@ def _release_claimed_receipts(doc):
     """Libera las recepciones reclamadas por la factura al rechazarla.
 
     Una factura rechazada no debe retener recibos (quedarian huerfanos e
-    invisibles para otras facturas de la misma OC). release_receipts solo
-    afecta recibos cuyo qp_invoice coincide con la factura.
+    invisibles para otras facturas de la misma OC). Cubre los dos modelos del
+    banco:
+    - banco por monto: `Purchase Receipt.qp_invoice` (release_receipts).
+    - banco por producto: `qp_SP_ReceiptLineConsumption` (reservas y consumos),
+      que es el vinculo real cuando `documenteme_bank_mode = "Por Producto"`.
     """
     from qp_supplier_front.infrastructure.adapters.receipt_claim_adapter import (
         claimed_receipt_names,
         release_receipts,
     )
+    from qp_supplier_front.infrastructure.adapters.receipt_consumption_adapter import (
+        release_invoice_consumptions,
+    )
 
     names = claimed_receipt_names(doc.nvfac_nume, frappe_module=frappe)
     if names:
         release_receipts(doc, names, frappe_module=frappe)
+    release_invoice_consumptions(doc, frappe_module=frappe)
 
 
 def run_reject(doc_names_raw, motive, is_invoice_error_raw, send_request_fn):

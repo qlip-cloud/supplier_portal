@@ -31,6 +31,9 @@ from qp_supplier_front.infrastructure.adapters.receipt_claim_adapter import (
     claimed_receipt_names,
     release_receipts,
 )
+from qp_supplier_front.infrastructure.adapters.receipt_consumption_adapter import (
+    release_invoice_consumptions,
+)
 from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
     RealTimelineAdapter,
 )
@@ -199,6 +202,9 @@ def _apply_created_unlink(doc):
     )
     if receipt_names:
         release_receipts(doc, receipt_names, frappe_module=frappe)
+    # Banco por producto: el vinculo vive en qp_SP_ReceiptLineConsumption.
+    # Al revertir una creacion esa factura deja de retener sus lineas.
+    release_invoice_consumptions(doc, frappe_module=frappe)
 
     return old_bc_number
 

@@ -228,11 +228,17 @@ class TestRevertCreationResource(unittest.TestCase):
         frappe.get_all.return_value = ["0045130"]
         with patch.object(
                 resource, "claimed_receipt_names", return_value=["R1"]
-        ) as claimed, patch.object(resource, "release_receipts") as release:
+        ) as claimed, patch.object(resource, "release_receipts") as release, \
+                patch.object(
+                    resource, "release_invoice_consumptions"
+                ) as release_consumptions:
             old_number = resource._apply_created_unlink(self.doc)
         self.assertEqual(old_number, "0045130")
         claimed.assert_called_once()
         release.assert_called_once()
+        release_consumptions.assert_called_once_with(
+            self.doc, frappe_module=frappe
+        )
         frappe.db.set_value.assert_any_call(
             "qp_SP_PurchaseInvoice",
             "D1",
