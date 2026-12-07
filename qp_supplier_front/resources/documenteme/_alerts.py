@@ -74,6 +74,33 @@ def insert_alert(parent_name, message, now, alert_type="Alerta"):
         )
 
 
+def insert_alert_once(parent_name, message, now, alert_type="Alerta"):
+    """Inserta la alerta solo si no existe una abierta con el mismo mensaje.
+
+    El mensaje se sanitiza antes de comparar para que el dedupe use el mismo
+    texto que se persiste (mismo criterio que `insert_alert`).
+    """
+    if not parent_name:
+        return
+    message = sanitize_message(message)
+    if _has_open_alert(parent_name, message):
+        return
+    insert_alert(parent_name, message, now, alert_type=alert_type)
+
+
+def _has_open_alert(parent_name, message):
+    count = frappe.db.sql(
+        """
+        SELECT COUNT(*)
+        FROM `tabqp_SP_Alert`
+        WHERE parent = %s AND parenttype = %s
+          AND alert_message = %s AND status = 'Abierta'
+        """,
+        (parent_name, "qp_SP_DocumentDetail", message),
+    )
+    return bool(count and count[0][0] > 0)
+
+
 def resolve_open_alerts(parent_name):
     """Marca como Resuelta las alertas abiertas de la factura."""
     if not parent_name:

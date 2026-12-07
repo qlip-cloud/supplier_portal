@@ -28,6 +28,7 @@ from qp_supplier_front.uses_cases.documenteme.auto_assign import (
     is_inventariable_oc_type,
     merge_user_preferences,
     resolve_assignee_emails,
+    resolve_assignment,
 )
 from qp_supplier_front.uses_cases.documenteme.no_purchase_order import (
     INVOICE_TYPE_CREDIT,
@@ -52,6 +53,7 @@ def run_auto_assign(doc_names=None):
     source = RealMasterSetupSource(frappe_module=frappe)
     assign_without_po = source.assign_without_po_enabled()
     backend = _resolve_backend(source)
+    cache = new_assignment_cache()
 
     is_service_supplier_fn = (
         _is_service_supplier_doc if backend == "GP" else None)
@@ -78,8 +80,10 @@ def run_auto_assign(doc_names=None):
         candidates_fn=get_candidates,
         get_oc_context_fn=get_oc_context,
         get_receipt_bank_fn=get_receipt_bank,
-        resolve_emails_fn=partial(
-            get_assignee_emails, cache=new_assignment_cache()),
+        resolve_emails_fn=partial(get_assignee_emails, cache=cache),
+        resolve_assignment_fn=partial(get_assignment_plan, cache=cache),
+        resolve_oc_user_fn=resolve_oc_user,
+        add_alert_fn=add_assignment_alert,
         resolve_users_fn=resolve_assignee_users,
         add_assignees_fn=add_assignees,
         doc_names=doc_names,
@@ -190,7 +194,13 @@ def get_oc_context(purchase_order_number):
     values = frappe.db.get_value(
         "Purchase Order",
         purchase_order_number,
-        ["qp_oc_type", "qp_headquarter", "qp_order_confirmation_no"],
+        [
+            "qp_oc_type",
+            "qp_headquarter",
+            "qp_order_confirmation_no",
+            "qp_user_id",
+            "qp_user_fullname",
+        ],
     )
     if values is None:
         return None
@@ -198,7 +208,12 @@ def get_oc_context(purchase_order_number):
     if values[2] != purchase_order_number:
         return None
 
-    return {"oc_type": values[0], "headquarter": values[1]}
+    return {
+        "oc_type": values[0],
+        "headquarter": values[1],
+        "oc_user_id": values[3],
+        "oc_user_fullname": values[4],
+    }
 
 
 def get_receipt_bank(purchase_order_number):
@@ -296,6 +311,92 @@ def get_assignee_emails(oc_type, headquarter, has_receipt=None,
     )
 
 
+def get_assignment_plan(oc_type, headquarter, has_receipt=None,
+                        invoice_type=None, cache=None):
+    """Plan de asignacion con la jerarquia estricta de documenteme."""
+    oc_type_records = _cached_oc_type_records(cache)
+    oc_type_rows = [
+        {"oc_type": row.get("name"), "is_inventariable": row.get("is_inventariable")}
+        for row in (oc_type_records or [])
+        if row.get("name")
+    ]
+
+    if (is_inventariable_oc_type(oc_type, oc_type_rows)
+            and headquarter and not sede_exists(headquarter)):
+        return {
+            "level": None,
+            "is_oc_user": False,
+            "emails": [],
+            "has_configured_users": False,
+            "sede": None,
+            "oc_type": None,
+        }
+
+    assignment_rows = _cached_assignment_rows(cache, oc_type_records)
+    return resolve_assignment(
+        oc_type,
+        headquarter,
+        oc_type_rows,
+        assignment_rows,
+        roles_to_users_fn=_cached_role_resolver(cache),
+        has_receipt=has_receipt,
+        invoice_type=invoice_type,
+    )
+
+
+HOMOLOGATION_DOCTYPE = "qp_SP_OCUserHomologation"
+
+
+def resolve_oc_user(oc_user_id):
+    """Estado del usuario de la OC: homologacion y registro en User."""
+    user_id = (oc_user_id or "").strip()
+    if not user_id:
+        return {
+            "user_id": "",
+            "email": None,
+            "homologated": False,
+            "registered": False,
+            "enabled": False,
+        }
+    email = frappe.db.get_value(
+        HOMOLOGATION_DOCTYPE, {"user_id": user_id}, "user")
+    if not email:
+        return {
+            "user_id": user_id,
+            "email": None,
+            "homologated": False,
+            "registered": False,
+            "enabled": False,
+        }
+    registered = bool(frappe.db.exists("User", email))
+    enabled = bool(
+        registered and frappe.db.get_value("User", email, "enabled"))
+    return {
+        "user_id": user_id,
+        "email": email,
+        "homologated": True,
+        "registered": registered,
+        "enabled": enabled,
+    }
+
+
+def resolve_oc_user_email(oc_user_id):
+    """Correo homologado y asignable del usuario de la OC (o None)."""
+    state = resolve_oc_user(oc_user_id)
+    if state.get("homologated") and state.get("registered") and state.get("enabled"):
+        return state.get("email")
+    return None
+
+
+def add_assignment_alert(detail_name, message, alert_type="ErrorUrgente"):
+    """Inserta (una sola vez) una alerta de asignacion en la factura."""
+    if not detail_name:
+        return
+    from qp_supplier_front.resources.documenteme._alerts import insert_alert_once
+    insert_alert_once(
+        detail_name, message, frappe.utils.now(), alert_type=alert_type)
+
+
 def resolve_role_users(roles):
     """Emails de usuarios habilitados que tengan alguno de los roles."""
     emails = []
@@ -328,7 +429,7 @@ def _load_assignment_rows(oc_type_records=None):
 
     configs = frappe.get_all(
         "qp_SP_AssignmentConfig",
-        fields=["name", "headquarter", "oc_type", "invoice_type"],
+        fields=["name", "headquarter", "oc_type", "invoice_type", "is_oc_user"],
     )
 
     rows = []
@@ -347,6 +448,7 @@ def _load_assignment_rows(oc_type_records=None):
             "headquarter": _normalize_headquarter(config.get("headquarter")),
             "oc_type": _normalize_oc_type(config.get("oc_type"), oc_type_records),
             "invoice_type": config.get("invoice_type"),
+            "is_oc_user": config.get("is_oc_user"),
             "user_emails": [row.get("user_email") for row in child_rows],
             "user_preferences": merge_user_preferences(child_rows),
             "user_roles": [row.get("role") for row in role_rows],
@@ -479,13 +581,20 @@ def reassign_to_oc_group(detail_name):
             continue
         valid_context = True
         bank = get_receipt_bank(order)
-        emails += get_assignee_emails(
+        plan = get_assignment_plan(
             oc_context.get("oc_type"),
             oc_context.get("headquarter"),
             has_receipt=bool(bank),
             invoice_type=INVOICE_TYPE_CREDIT,
             cache=cache,
-        ) or []
+        )
+        homologated = None
+        if plan.get("is_oc_user") and oc_context.get("oc_user_id"):
+            homologated = resolve_oc_user_email(oc_context.get("oc_user_id"))
+        if homologated:
+            emails.append(homologated)
+            continue
+        emails += plan.get("emails") or []
 
     if not valid_context:
         return {"reassigned": False, "reason": "sin_oc_valida"}

@@ -8,6 +8,7 @@
   "headquarter",
   "oc_type",
   "invoice_type",
+  "is_oc_user",
   "section_break_users",
   "users",
   "section_break_roles",
@@ -40,6 +41,15 @@
    "options": "Todos\nCredito\nContado"
   },
   {
+   "default": "0",
+   "description": "Asignar al usuario indicado por la orden de compra (qp_user_id homologado).",
+   "fieldname": "is_oc_user",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Asignar al usuario de la OC"
+  },
+  {
    "collapsible": 1,
    "fieldname": "section_break_users",
    "fieldtype": "Section Break",
@@ -66,7 +76,7 @@
  ],
 "index_web_pages_for_search": 1,
   "links": [],
-  "modified": "2026-11-17 10:00:00.000000",
+  "modified": "2026-12-07 18:10:00.000000",
  "modified_by": "Administrator",
  "module": "Qp Supplier Front",
  "name": "qp_SP_AssignmentConfig",

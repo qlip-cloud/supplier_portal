@@ -14,6 +14,7 @@ from qp_supplier_front.uses_cases.documenteme.auto_assign import (
     is_inventariable_oc_type,
     merge_user_preferences,
     resolve_assignee_emails,
+    resolve_assignment,
     should_auto_assign,
 )
 
@@ -848,3 +849,347 @@ class TestAutoAssignWithoutPo(unittest.TestCase):
 
         self.assertEqual(auto_assign(**callbacks), ["FAC001"])
         self.assertEqual(marked, ["DETAIL-1"])
+
+
+class TestResolveAssignmentHierarchy(unittest.TestCase):
+    """Jerarquia estricta especifica -> general sede -> general oc_type -> global."""
+
+    ROWS = [
+        {"headquarter": "BOG", "oc_type": "01", "user_emails": ["specific@x.com"]},
+        {"headquarter": "BOG", "oc_type": "", "user_emails": ["sede@x.com"]},
+        {"headquarter": "", "oc_type": "01", "user_emails": ["type@x.com"]},
+        {"headquarter": "", "oc_type": "", "user_emails": ["global@x.com"]},
+    ]
+
+    def test_especifica_gana(self):
+        plan = resolve_assignment("01", "BOG", [], self.ROWS)
+        self.assertEqual(plan["level"], "specific")
+        self.assertEqual(plan["emails"], ["specific@x.com"])
+
+    def test_general_sede_gana_sobre_general_oc_type(self):
+        rows = [
+            {"headquarter": "BOG", "oc_type": "", "user_emails": ["sede@x.com"]},
+            {"headquarter": "", "oc_type": "01", "user_emails": ["type@x.com"]},
+            {"headquarter": "", "oc_type": "", "user_emails": ["global@x.com"]},
+        ]
+        plan = resolve_assignment("01", "BOG", [], rows)
+        self.assertEqual(plan["level"], "general_sede")
+        self.assertEqual(plan["emails"], ["sede@x.com"])
+
+    def test_general_oc_type_sin_sede(self):
+        rows = [
+            {"headquarter": "", "oc_type": "01", "user_emails": ["type@x.com"]},
+            {"headquarter": "", "oc_type": "", "user_emails": ["global@x.com"]},
+        ]
+        plan = resolve_assignment("01", "BOG", [], rows)
+        self.assertEqual(plan["level"], "general_oc_type")
+        self.assertEqual(plan["emails"], ["type@x.com"])
+
+    def test_global(self):
+        rows = [{"headquarter": "", "oc_type": "", "user_emails": ["global@x.com"]}]
+        plan = resolve_assignment("01", "BOG", [], rows)
+        self.assertEqual(plan["level"], "global")
+        self.assertEqual(plan["emails"], ["global@x.com"])
+
+    def test_sin_match(self):
+        rows = [{"headquarter": "CAL", "oc_type": "02", "user_emails": ["x@x.com"]}]
+        plan = resolve_assignment("01", "BOG", [], rows)
+        self.assertIsNone(plan["level"])
+        self.assertEqual(plan["emails"], [])
+
+    def test_is_oc_user_basta_una_fila_true(self):
+        rows = [
+            {"headquarter": "BOG", "oc_type": "01", "user_emails": ["a@x.com"],
+             "is_oc_user": 0},
+            {"headquarter": "BOG", "oc_type": "01", "user_emails": ["b@x.com"],
+             "is_oc_user": 1},
+        ]
+        plan = resolve_assignment("01", "BOG", [], rows)
+        self.assertTrue(plan["is_oc_user"])
+        self.assertEqual(plan["emails"], ["a@x.com", "b@x.com"])
+
+    def test_invoice_type_filtra_antes_del_nivel(self):
+        rows = [
+            {"headquarter": "BOG", "oc_type": "01", "user_emails": ["cash@x.com"],
+             "invoice_type": "Contado"},
+            {"headquarter": "BOG", "oc_type": "", "user_emails": ["sede@x.com"],
+             "invoice_type": "Todos"},
+        ]
+        plan = resolve_assignment("01", "BOG", [], rows, invoice_type="Credito")
+        self.assertEqual(plan["level"], "general_sede")
+        self.assertEqual(plan["emails"], ["sede@x.com"])
+
+    def test_no_inventariable_no_suma_especifica_y_generica(self):
+        rows = [
+            {"headquarter": "BOG", "oc_type": "03", "user_emails": ["specific@x.com"]},
+            {"headquarter": "", "oc_type": "03", "user_emails": ["type@x.com"]},
+        ]
+        plan = resolve_assignment("03", "BOG", [], rows)
+        self.assertEqual(plan["level"], "specific")
+        self.assertEqual(plan["emails"], ["specific@x.com"])
+
+
+class TestAutoAssignOrderUser(unittest.TestCase):
+    """Orquestacion con usuario de la OC y alertas."""
+
+    def _invoice(self, conv="2", name="D1"):
+        return {
+            "name": name,
+            "nvfac_nume": "FAC001",
+            "nvfac_orde": "OC001",
+            "nvfac_stot": 1000,
+            "nvfac_totp": 1000,
+            "nvfac_conv": conv,
+            "nvtip_docu": "F",
+            "assigned_to": None,
+            "has_assigned_users": False,
+            "in_queue": True,
+        }
+
+    def _callbacks(self, plans, contexts, homologated=None, invoice=None,
+                   receipt_bank=None, users=None, cash_always_assign=False):
+        calls = []
+        alerts = []
+        invoice = invoice or self._invoice()
+        contexts = contexts or {"OC001": {
+            "oc_type": "01", "headquarter": "BOG"}}
+        receipt_bank = receipt_bank or [
+            {"name": "R1", "amount": 400, "date": "2026-01-01", "qp_invoice": None}]
+        homologated = homologated or {}
+
+        def plan_for(oc_type, headquarter, has_receipt=None, invoice_type=None):
+            if callable(plans):
+                return plans(oc_type, headquarter, has_receipt, invoice_type)
+            return plans
+
+        def resolve_users_fn(emails):
+            return list(users) if users is not None else list(emails)
+
+        def add_alert_fn(detail_name, message, alert_type):
+            alerts.append((detail_name, message, alert_type))
+
+        callbacks = {
+            "candidates_fn": lambda names=None: [dict(invoice)],
+            "get_oc_context_fn": lambda order: contexts.get(order),
+            "get_receipt_bank_fn": lambda order: receipt_bank,
+            "resolve_emails_fn": lambda *args, **kwargs: [],
+            "resolve_assignment_fn": plan_for,
+            "resolve_oc_user_fn": lambda user_id: homologated.get(user_id),
+            "add_alert_fn": add_alert_fn,
+            "resolve_users_fn": resolve_users_fn,
+            "add_assignees_fn": lambda line, assignees: calls.append(
+                (line, list(assignees))),
+            "cash_always_assign": cash_always_assign,
+        }
+        return calls, alerts, callbacks
+
+    def test_usuario_homologado_asigna_solo_usuario(self):
+        plan = {"level": "specific", "is_oc_user": True,
+                "emails": ["config@x.com"], "sede": "BOG", "oc_type": "01"}
+        calls, alerts, callbacks = self._callbacks(
+            plan,
+            {"OC001": {"oc_type": "01", "headquarter": "BOG",
+                       "oc_user_id": "U1", "oc_user_fullname": "Ana"}},
+            homologated={"U1": "ana@x.com"},
+        )
+
+        self.assertEqual(auto_assign(**callbacks), ["FAC001"])
+        self.assertEqual(calls, [("FAC001", ["ana@x.com"])])
+        self.assertEqual(alerts, [])
+
+    def test_usuario_no_homologado_asigna_configurados_y_alerta(self):
+        plan = {"level": "specific", "is_oc_user": True,
+                "emails": ["config@x.com"], "sede": "BOG", "oc_type": "01"}
+        calls, alerts, callbacks = self._callbacks(
+            plan,
+            {"OC001": {"oc_type": "01", "headquarter": "BOG",
+                       "oc_user_id": "U1", "oc_user_fullname": "Ana"}},
+        )
+
+        self.assertEqual(auto_assign(**callbacks), ["FAC001"])
+        self.assertEqual(calls, [("FAC001", ["config@x.com"])])
+        self.assertEqual(alerts, [(
+            "D1",
+            "No se asignó al usuario U1 (Ana) porque no está homologado.",
+            "ErrorUrgente",
+        )])
+
+    def test_usuario_homologado_no_registrado_asigna_configurados_y_alerta(self):
+        plan = {"level": "specific", "is_oc_user": True,
+                "emails": ["config@x.com"], "sede": "BOG", "oc_type": "01"}
+        state = {"email": "ana@x.com", "homologated": True,
+                 "registered": False, "enabled": False}
+        calls, alerts, callbacks = self._callbacks(
+            plan,
+            {"OC001": {"oc_type": "01", "headquarter": "BOG",
+                       "oc_user_id": "U1", "oc_user_fullname": "Ana"}},
+            homologated={"U1": state},
+        )
+
+        self.assertEqual(auto_assign(**callbacks), ["FAC001"])
+        self.assertEqual(calls, [("FAC001", ["config@x.com"])])
+        self.assertEqual(alerts, [(
+            "D1",
+            "No se asignó al usuario Ana (ana@x.com) porque el correo no está "
+            "registrado como usuario.",
+            "ErrorUrgente",
+        )])
+
+    def test_usuario_homologado_deshabilitado_asigna_configurados_y_alerta(self):
+        plan = {"level": "specific", "is_oc_user": True,
+                "emails": ["config@x.com"], "sede": "BOG", "oc_type": "01"}
+        state = {"email": "ana@x.com", "homologated": True,
+                 "registered": True, "enabled": False}
+        calls, alerts, callbacks = self._callbacks(
+            plan,
+            {"OC001": {"oc_type": "01", "headquarter": "BOG",
+                       "oc_user_id": "U1", "oc_user_fullname": "Ana"}},
+            homologated={"U1": state},
+        )
+
+        self.assertEqual(auto_assign(**callbacks), ["FAC001"])
+        self.assertEqual(calls, [("FAC001", ["config@x.com"])])
+        self.assertEqual(alerts, [(
+            "D1",
+            "No se asignó al usuario Ana (ana@x.com) porque el usuario está "
+            "deshabilitado.",
+            "ErrorUrgente",
+        )])
+
+    def test_oc_sin_usuario_asigna_configurados(self):
+        plan = {"level": "specific", "is_oc_user": True,
+                "emails": ["config@x.com"], "sede": "BOG", "oc_type": "01"}
+        calls, alerts, callbacks = self._callbacks(plan, {})
+
+        self.assertEqual(auto_assign(**callbacks), ["FAC001"])
+        self.assertEqual(calls, [("FAC001", ["config@x.com"])])
+        self.assertEqual(alerts, [])
+
+    def test_is_oc_user_false_ignora_usuario(self):
+        plan = {"level": "specific", "is_oc_user": False,
+                "emails": ["config@x.com"], "sede": "BOG", "oc_type": "01"}
+        calls, alerts, callbacks = self._callbacks(
+            plan,
+            {"OC001": {"oc_type": "01", "headquarter": "BOG",
+                       "oc_user_id": "U1", "oc_user_fullname": "Ana"}},
+            homologated={"U1": "ana@x.com"},
+        )
+
+        self.assertEqual(auto_assign(**callbacks), ["FAC001"])
+        self.assertEqual(calls, [("FAC001", ["config@x.com"])])
+        self.assertEqual(alerts, [])
+
+    def test_nivel_sin_usuarios_alerta_configuracion(self):
+        plan = {"level": "specific", "is_oc_user": False,
+                "emails": [], "sede": "BOG", "oc_type": "01"}
+        calls, alerts, callbacks = self._callbacks(plan, {})
+
+        self.assertEqual(auto_assign(**callbacks), [])
+        self.assertEqual(calls, [])
+        self.assertEqual(alerts, [(
+            "D1",
+            "La configuración BOG/01 no tiene usuarios configurados.",
+            "ErrorUrgente",
+        )])
+
+    def test_usuarios_filtrados_por_preferencia_no_alerta_configuracion(self):
+        plan = {"level": "specific", "is_oc_user": False,
+                "emails": [], "has_configured_users": True,
+                "sede": "BOG", "oc_type": "01"}
+        calls, alerts, callbacks = self._callbacks(plan, {})
+
+        self.assertEqual(auto_assign(**callbacks), [])
+        self.assertEqual(calls, [])
+        self.assertEqual(alerts, [])
+
+    def test_no_homologado_con_configurados_filtrados_solo_alerta_homologacion(self):
+        plan = {"level": "specific", "is_oc_user": True,
+                "emails": [], "has_configured_users": True,
+                "sede": "BOG", "oc_type": "01"}
+        calls, alerts, callbacks = self._callbacks(
+            plan,
+            {"OC001": {"oc_type": "01", "headquarter": "BOG",
+                       "oc_user_id": "U1", "oc_user_fullname": "Ana"}},
+        )
+
+        self.assertEqual(auto_assign(**callbacks), [])
+        self.assertEqual(calls, [])
+        self.assertEqual(alerts, [(
+            "D1",
+            "No se asignó al usuario U1 (Ana) porque no está homologado.",
+            "ErrorUrgente",
+        )])
+
+    def test_no_homologado_sin_configurados_dos_alertas(self):
+        plan = {"level": "specific", "is_oc_user": True,
+                "emails": [], "sede": "BOG", "oc_type": "01"}
+        calls, alerts, callbacks = self._callbacks(
+            plan,
+            {"OC001": {"oc_type": "01", "headquarter": "BOG",
+                       "oc_user_id": "U1", "oc_user_fullname": "Ana"}},
+        )
+
+        self.assertEqual(auto_assign(**callbacks), [])
+        self.assertEqual(calls, [])
+        self.assertEqual(alerts, [
+            ("D1",
+             "No se asignó al usuario U1 (Ana) porque no está homologado.",
+             "ErrorUrgente"),
+            ("D1",
+             "La configuración BOG/01 no tiene usuarios configurados.",
+             "ErrorUrgente"),
+        ])
+
+    def test_sin_nivel_no_alerta(self):
+        plan = {"level": None, "is_oc_user": False,
+                "emails": [], "sede": None, "oc_type": None}
+        calls, alerts, callbacks = self._callbacks(plan, {})
+
+        self.assertEqual(auto_assign(**callbacks), [])
+        self.assertEqual(calls, [])
+        self.assertEqual(alerts, [])
+
+    def test_multi_oc_une_usuarios(self):
+        invoice = self._invoice()
+        invoice["nvfac_orde"] = "OC1, OC2"
+        contexts = {
+            "OC1": {"oc_type": "01", "headquarter": "BOG",
+                    "oc_user_id": "U1", "oc_user_fullname": "Ana"},
+            "OC2": {"oc_type": "03", "headquarter": "CAL",
+                    "oc_user_id": "U2", "oc_user_fullname": "Beto"},
+        }
+        plans = {
+            ("01", "BOG"): {"level": "specific", "is_oc_user": True,
+                            "emails": [], "sede": "BOG", "oc_type": "01"},
+            ("03", "CAL"): {"level": "specific", "is_oc_user": True,
+                            "emails": [], "sede": "CAL", "oc_type": "03"},
+        }
+
+        def plan_for(oc_type, headquarter, has_receipt=None, invoice_type=None):
+            return plans.get((oc_type, headquarter))
+
+        calls, alerts, callbacks = self._callbacks(
+            plan_for, contexts,
+            homologated={"U1": "u1@x.com", "U2": "u2@x.com"},
+            invoice=invoice,
+        )
+
+        self.assertEqual(auto_assign(**callbacks), ["FAC001"])
+        self.assertEqual(calls, [("FAC001", ["u1@x.com", "u2@x.com"])])
+        self.assertEqual(alerts, [])
+
+    def test_contado_con_oc_usa_usuario(self):
+        plan = {"level": "specific", "is_oc_user": True,
+                "emails": ["config@x.com"], "sede": "BOG", "oc_type": "01"}
+        calls, alerts, callbacks = self._callbacks(
+            plan,
+            {"OC001": {"oc_type": "01", "headquarter": "BOG",
+                       "oc_user_id": "U1", "oc_user_fullname": "Ana"}},
+            homologated={"U1": "ana@x.com"},
+            invoice=self._invoice(conv="1"),
+            cash_always_assign=True,
+        )
+
+        self.assertEqual(auto_assign(**callbacks), ["FAC001"])
+        self.assertEqual(calls, [("FAC001", ["ana@x.com"])])
+        self.assertEqual(alerts, [])

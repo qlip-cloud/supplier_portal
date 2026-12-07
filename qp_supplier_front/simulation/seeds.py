@@ -28,7 +28,8 @@ def _insert_if_missing(store, doctype, row, name=None):
 
 def seed_purchase_order(store, name, headquarter="HQ01", oc_type=None,
                         order_confirmation_no=None, transaction_date=None,
-                        schedule_date=None, supplier=None):
+                        schedule_date=None, supplier=None,
+                        user_id=None, user_fullname=None):
     _insert_if_missing(store, "qp_SP_PurchaseOrder", {
         "name": name,
         "qp_headquarter": headquarter,
@@ -37,6 +38,8 @@ def seed_purchase_order(store, name, headquarter="HQ01", oc_type=None,
         "transaction_date": transaction_date or "",
         "schedule_date": schedule_date or "",
         "supplier": supplier or "",
+        "qp_user_id": user_id,
+        "qp_user_fullname": user_fullname,
     })
 
 
@@ -143,18 +146,20 @@ def seed_oc_type(store, name, is_inventariable=False):
 
 def seed_assignment_config(store, name, oc_type, headquarter="", user_emails=None,
                            role_names=None, user_preferences=None,
-                           invoice_type="Todos"):
+                           invoice_type="Todos", is_oc_user=0):
     """Fila de qp_SP_AssignmentConfig + usuarios/roles destino (child).
 
     user_preferences: dict opcional email -> "Ambos"|"Con Recepcion"|
     "Sin Recepcion" para la preferencia del renglon de usuarios.
     invoice_type: "Todos"|"Credito"|"Contado" (fila sin OC).
+    is_oc_user: 1 para asignar al usuario indicado por la OC.
     """
     _insert_if_missing(store, "qp_SP_AssignmentConfig", {
         "name": name,
         "oc_type": oc_type,
         "headquarter": headquarter,
         "invoice_type": invoice_type,
+        "is_oc_user": is_oc_user,
     })
     for email in (user_emails or []):
         _insert_if_missing(store, "qp_SP_AssignmentConfigUser", {
@@ -169,6 +174,14 @@ def seed_assignment_config(store, name, oc_type, headquarter="", user_emails=Non
             "parenttype": "qp_SP_AssignmentConfig",
             "role": role,
         })
+
+
+def seed_oc_user_homologation(store, user_id, user):
+    """Mapea el identificador de usuario de la OC a un correo (1:1)."""
+    _insert_if_missing(store, "qp_SP_OCUserHomologation", {
+        "user_id": user_id,
+        "user": user,
+    })
 
 
 ASSIGNEE_EMAIL = "asignado@sim.local"
