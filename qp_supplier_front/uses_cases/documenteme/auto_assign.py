@@ -7,14 +7,23 @@ No tiene imports a Frappe. Todas las dependencias de infraestructura
 
 La asignacion aplica cuando una factura tiene orden de compra y no
 esta cubierta por una combinacion exacta de recepciones no consumidas
-(banco de recepciones). El destinatario se resuelve segun el tipo de OC:
-- Inventariable: el par exacto (oc_type, sede) configurado en
-  qp_SP_AssignmentConfig. La orden determina ambas dimensiones.
-- No inventariable: la sede exacta de la orden y, ademas, la fila del mismo
-  oc_type sin sede (headquarter vacio, si existe). No se cruzan las sedes.
-- Fallback "sin OC y sin sede" (fila catch-all / "No aplica"): se usa solo
-  cuando no hay match especifico (factura sin OC, OC sin oc_type/sede,
-  oc_type desconocido o combinacion no configurada).
+(banco de recepciones). `resolve_assignment` resuelve el destinatario con
+la jerarquia estricta de documenteme (se corta en el primer nivel con fila,
+nunca se suman niveles):
+- Especifica: (sede, oc_type).
+- General por sede: (sede, sin oc_type).
+- General por tipo: (sin sede, oc_type).
+- Global: (sin sede, sin oc_type).
+Una fila de otro `invoice_type` cuenta como inexistente para esa factura.
+
+`resolve_assignee_emails` conserva la resolucion historica (suma de
+especifica + fila del mismo oc_type sin sede) para collection, que de
+momento no usa la jerarquia nueva.
+
+El usuario de la OC (`qp_user_id` homologado) se usa cuando el nivel
+seleccionado tiene `is_oc_user`. Si no esta homologado se asignan los
+configurados y se alerta; si el nivel no tiene configurados no se baja al
+siguiente nivel y se alerta de configuracion.
 
 Facturas de CONTADO: se asignan (no se aprueban) cuando la regla de rechazo
 activa (proveedor o default MasterSetup) exige OC/recibo y la factura no la
@@ -137,6 +146,105 @@ def _row_matches_invoice_type(row, invoice_type):
         or row_type == INVOICE_TYPE_ALL
         or row_type == invoice_type
     )
+
+
+LEVEL_SPECIFIC = "specific"
+LEVEL_GENERAL_SEDE = "general_sede"
+LEVEL_GENERAL_OC_TYPE = "general_oc_type"
+LEVEL_GLOBAL = "global"
+
+LEVELS = (
+    LEVEL_SPECIFIC,
+    LEVEL_GENERAL_SEDE,
+    LEVEL_GENERAL_OC_TYPE,
+    LEVEL_GLOBAL,
+)
+
+
+def _is_blank(value):
+    """True si el valor de configuracion representa "sin valor"."""
+    return not value or value == NO_APLICA
+
+
+def classify_row(row):
+    """Nivel de jerarquia de una fila de qp_SP_AssignmentConfig.
+
+    - specific: sede y oc_type presentes.
+    - general_sede: sede presente, oc_type vacio/No aplica.
+    - general_oc_type: sede vacia/No aplica, oc_type presente.
+    - global: ambos vacios/No aplica.
+    """
+    sede_blank = _is_blank(row.get("headquarter"))
+    type_blank = _is_blank(row.get("oc_type"))
+    if not sede_blank and not type_blank:
+        return LEVEL_SPECIFIC
+    if not sede_blank:
+        return LEVEL_GENERAL_SEDE
+    if not type_blank:
+        return LEVEL_GENERAL_OC_TYPE
+    return LEVEL_GLOBAL
+
+
+def _row_matches_level(row, level, oc_type, headquarter):
+    if classify_row(row) != level:
+        return False
+    if level == LEVEL_SPECIFIC:
+        return (row.get("headquarter") == headquarter
+                and row.get("oc_type") == oc_type)
+    if level == LEVEL_GENERAL_SEDE:
+        return row.get("headquarter") == headquarter
+    if level == LEVEL_GENERAL_OC_TYPE:
+        return row.get("oc_type") == oc_type
+    return True
+
+
+def _display_value(value):
+    return value if value and value != NO_APLICA else NO_APLICA
+
+
+def resolve_assignment(
+        oc_type, headquarter, oc_type_rows, assignment_rows,
+        roles_to_users_fn=None, has_receipt=None, invoice_type=None):
+    """Resuelve el plan de asignacion con la jerarquia estricta.
+
+    Devuelve un dict con:
+    - level: specific | general_sede | general_oc_type | global | None
+    - is_oc_user: True si alguna fila del nivel seleccionado pide usar el
+      usuario de la OC.
+    - emails: destinatarios configurados del nivel.
+    - sede / oc_type: valores de la primera fila del nivel (para alertas).
+
+    El primer nivel con al menos una fila aplicable al invoice_type gana; no
+    se suman filas de niveles distintos.
+    """
+    rows = assignment_rows or []
+    for level in LEVELS:
+        matched = [
+            row for row in rows
+            if _row_matches_level(row, level, oc_type, headquarter)
+            and _row_matches_invoice_type(row, invoice_type)
+        ]
+        if not matched:
+            continue
+        return {
+            "level": level,
+            "is_oc_user": any(bool(row.get("is_oc_user")) for row in matched),
+            "emails": _emails_for_rows(matched, has_receipt, roles_to_users_fn),
+            "has_configured_users": any(
+                (row.get("user_emails") or row.get("user_roles"))
+                for row in matched
+            ),
+            "sede": _display_value(matched[0].get("headquarter")),
+            "oc_type": _display_value(matched[0].get("oc_type")),
+        }
+    return {
+        "level": None,
+        "is_oc_user": False,
+        "emails": [],
+        "has_configured_users": False,
+        "sede": None,
+        "oc_type": None,
+    }
 
 
 def resolve_assignee_emails(
@@ -348,6 +456,70 @@ def _order_is_valid(invoice, order, po_exists_fn, po_supplier_match_fn):
     return True
 
 
+def _plan_for(resolve_assignment_fn, resolve_emails_fn, oc_type, headquarter,
+              has_receipt, invoice_type):
+    """Plan de asignacion de una OC (o del caso sin OC)."""
+    if resolve_assignment_fn is not None:
+        return resolve_assignment_fn(
+            oc_type, headquarter,
+            has_receipt=has_receipt, invoice_type=invoice_type,
+        ) or {}
+    emails = resolve_emails_fn(
+        oc_type, headquarter,
+        has_receipt=has_receipt, invoice_type=invoice_type,
+    ) or []
+    return {
+        "level": None,
+        "is_oc_user": False,
+        "emails": emails,
+        "has_configured_users": False,
+        "sede": None,
+        "oc_type": None,
+    }
+
+
+def _non_homologated_message(user_id, fullname):
+    name = (fullname or "").strip()
+    if name:
+        return "No se asignó al usuario {0} ({1}) porque no está homologado.".format(
+            user_id, name)
+    return "No se asignó al usuario {0} porque no está homologado.".format(user_id)
+
+
+def _no_users_message(plan):
+    return "La configuración {0}/{1} no tiene usuarios configurados.".format(
+        plan.get("sede") or NO_APLICA,
+        plan.get("oc_type") or NO_APLICA,
+    )
+
+
+def _emails_for_plan(plan, oc_user_id, oc_user_fullname,
+                     resolve_oc_user_fn, add_alert_fn, detail_name):
+    """Emails de un plan, aplicando el usuario de la OC y las alertas."""
+    emails = list(plan.get("emails") or [])
+    is_oc_user = bool(plan.get("is_oc_user"))
+
+    if not is_oc_user or not oc_user_id:
+        if (not emails and plan.get("level")
+                and not plan.get("has_configured_users") and add_alert_fn):
+            add_alert_fn(detail_name, _no_users_message(plan), "ErrorUrgente")
+        return emails
+
+    homologated = resolve_oc_user_fn(oc_user_id) if resolve_oc_user_fn else None
+    if homologated:
+        return [homologated]
+
+    if add_alert_fn:
+        add_alert_fn(
+            detail_name,
+            _non_homologated_message(oc_user_id, oc_user_fullname),
+            "ErrorUrgente",
+        )
+        if not emails and not plan.get("has_configured_users"):
+            add_alert_fn(detail_name, _no_users_message(plan), "ErrorUrgente")
+    return emails
+
+
 def auto_assign(
     candidates_fn,
     get_oc_context_fn,
@@ -365,6 +537,9 @@ def auto_assign(
     mark_pending_oc_fn=None,
     assign_when_no_action=None,
     cash_always_assign=False,
+    resolve_assignment_fn=None,
+    resolve_oc_user_fn=None,
+    add_alert_fn=None,
 ):
     assigned = []
     candidates = candidates_fn() if doc_names is None else candidates_fn(doc_names)
@@ -447,13 +622,18 @@ def auto_assign(
         elif not should_auto_assign(invoice, bank, epsilon):
             continue
 
+        detail_name = invoice.get("name")
         if pending_without_po:
             # Credito sin OC: destinatarios de la fila sin OC del tipo
             # "Credito" de qp_SP_AssignmentConfig.
-            emails = resolve_emails_fn(
-                None, None, has_receipt=False,
-                invoice_type=invoice_type,
-            ) or []
+            plan = _plan_for(
+                resolve_assignment_fn, resolve_emails_fn,
+                None, None, False, invoice_type,
+            )
+            emails = _emails_for_plan(
+                plan, None, None, resolve_oc_user_fn,
+                add_alert_fn, detail_name,
+            )
         else:
             emails = []
             found_context = False
@@ -462,18 +642,31 @@ def auto_assign(
                 if not oc_context:
                     continue
                 found_context = True
-                emails += resolve_emails_fn(
+                plan = _plan_for(
+                    resolve_assignment_fn, resolve_emails_fn,
                     oc_context.get("oc_type"),
                     oc_context.get("headquarter"),
-                    has_receipt=has_receipt,
-                    invoice_type=invoice_type,
-                ) or []
+                    has_receipt,
+                    invoice_type,
+                )
+                emails += _emails_for_plan(
+                    plan,
+                    oc_context.get("oc_user_id"),
+                    oc_context.get("oc_user_fullname"),
+                    resolve_oc_user_fn,
+                    add_alert_fn,
+                    detail_name,
+                )
             # Contado sin OC: destinatarios de la fila catch-all de su tipo.
             if not orders and cash:
-                emails = resolve_emails_fn(
-                    None, None, has_receipt=has_receipt,
-                    invoice_type=invoice_type,
-                ) or []
+                plan = _plan_for(
+                    resolve_assignment_fn, resolve_emails_fn,
+                    None, None, has_receipt, invoice_type,
+                )
+                emails = _emails_for_plan(
+                    plan, None, None, resolve_oc_user_fn,
+                    add_alert_fn, detail_name,
+                )
             elif not found_context:
                 continue
 

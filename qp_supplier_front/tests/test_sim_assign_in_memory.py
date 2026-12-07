@@ -383,3 +383,69 @@ class TestSimRejectWithoutPoInMemory(unittest.TestCase):
         )
         name, result = self._run()
         self.assertIn("SIM-CRE-NOOC", result.get("rejected") or [])
+
+
+class TestSimAssignOrderUserInMemory(unittest.TestCase):
+
+    def _seed(self, config_users=None, homologated=True, user_id="U1"):
+        store = MemoryStore()
+        seeds.seed_supplier(store, SIM_NIT)
+        seeds.seed_sede(store, "HQ01")
+        seeds.seed_oc_type(store, "COMPRA")
+        seeds.seed_user(store, "ana@sim.local", full_name="Ana")
+        for email in (config_users or []):
+            seeds.seed_user(store, email)
+        if homologated:
+            seeds.seed_oc_user_homologation(store, user_id, "ana@sim.local")
+        seeds.seed_assignment_config(
+            store, "CFG-OC-USER", oc_type="COMPRA", headquarter="",
+            user_emails=config_users, is_oc_user=1,
+        )
+        seeds.seed_purchase_order(
+            store, "PO-OC-USER", headquarter="HQ01", oc_type="COMPRA",
+            user_id=user_id, user_fullname="Ana",
+        )
+        _seed_doc(store, "SIM-OC-USER", "E", "PO-OC-USER", 1000, "2")
+        return store
+
+    def _users(self, store):
+        return sorted(store.query(
+            "qp_SP_SyncLineAssignedUser",
+            filters={"parent": "{}:SIM-OC-USER".format(SIM_NIT)},
+            pluck="user",
+        ))
+
+    def test_homologado_asigna_solo_usuario_oc(self):
+        store = self._seed(config_users=["config@sim.local"])
+        assigned = assign_memory.run_auto_assign(store)
+        self.assertIn("{}:SIM-OC-USER".format(SIM_NIT), assigned)
+        self.assertEqual(self._users(store), ["ana@sim.local"])
+
+    def test_no_homologado_asigna_configurados_y_alerta(self):
+        store = self._seed(
+            config_users=["config@sim.local"], homologated=False)
+        assign_memory.run_auto_assign(store)
+        self.assertEqual(self._users(store), ["config@sim.local"])
+        alerts = store.query(
+            "qp_SP_Alert",
+            filters={"parent": "{}:SIM-OC-USER".format(SIM_NIT),
+                     "status": "Abierta"},
+            pluck="alert_message",
+        )
+        self.assertEqual(alerts, [
+            "No se asignó al usuario U1 (Ana) porque no está homologado."])
+
+    def test_sin_homologacion_ni_configurados_alerta_configuracion(self):
+        store = self._seed(config_users=[], homologated=False)
+        assign_memory.run_auto_assign(store)
+        self.assertEqual(self._users(store), [])
+        alerts = sorted(store.query(
+            "qp_SP_Alert",
+            filters={"parent": "{}:SIM-OC-USER".format(SIM_NIT),
+                     "status": "Abierta"},
+            pluck="alert_message",
+        ))
+        self.assertEqual(alerts, [
+            "La configuración No aplica/COMPRA no tiene usuarios configurados.",
+            "No se asignó al usuario U1 (Ana) porque no está homologado.",
+        ])
