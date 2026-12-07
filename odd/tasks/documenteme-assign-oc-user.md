@@ -30,7 +30,7 @@ específica → general (sede, luego oc_type) → global.
 - **S16**: Dos alertas separadas y deduplicadas (por mensaje abierto): no homologado y fila sin usuarios configurados. Ambas `ErrorUrgente`.
 - **S17**: Aplica a inventariables y no inventariables, crédito y contado con OC, respetando `invoice_type`. Collection queda fuera por ahora.
 - **S18**: Multi-OC: se resuelve cada OC válida y se unen todos los usuarios indicados.
-- **S19**: Homologación 1:1: `qp_user_id` → un correo. Si el correo no existe o el `User` está deshabilitado, se trata como no homologado.
+- **S19**: Homologación 1:1: `qp_user_id` → un correo (Data; puede no estar registrado como `User`). Si el correo no está registrado o el `User` está deshabilitado, se asignan los configurados y la alerta usa `qp_user_fullname` de la OC para mostrar el nombre.
 
 ## Decisiones
 
@@ -90,3 +90,4 @@ analiza el requerimiento, valida lo existente, pregunta lo q no entiendas y dete
 - **L5**: "dos alertas separadas"; contado "es para ambas ... si la oc de contado tiene usuario se asigna al usuario, sino q siga las reglas para contado"; alerta "ErrorUrgente basta que una tenga true".
 - **L6**: "procede".
 - **L7**: Implementación. Núcleo `resolve_assignment` con jerarquía estricta; `auto_assign` acepta `resolve_assignment_fn`/`resolve_oc_user_fn`/`add_alert_fn`; infra `get_assignment_plan`, `resolve_oc_user_email`, `add_assignment_alert`; doctype `qp_SP_OCUserHomologation`; `is_oc_user` en `qp_SP_AssignmentConfig`; `validate()` permite fila general por sede y elimina la exigencia de sede en inventariables; `reassign_to_oc_group` considera al usuario de la OC; simulación `assign_memory` actualizada; collection queda con el camino legacy. Evidencia en `## Verification`.
+- **L8**: "el nombre q te da la oc para el usuario es por si el correo no esta registrado en usuario puedas mostrar el nombre". `qp_SP_OCUserHomologation.user` pasa de Link a Data (correo); `resolve_oc_user` devuelve `homologated`/`registered`/`enabled`; si el correo no está registrado o el `User` está deshabilitado se asignan los configurados y la alerta muestra `qp_user_fullname` + el correo. Migrate aplicado en `davita.qa`.

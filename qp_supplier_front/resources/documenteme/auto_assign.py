@@ -58,7 +58,7 @@ def run_auto_assign(doc_names=None):
         get_receipt_bank_fn=get_receipt_bank,
         resolve_emails_fn=partial(get_assignee_emails, cache=cache),
         resolve_assignment_fn=partial(get_assignment_plan, cache=cache),
-        resolve_oc_user_fn=resolve_oc_user_email,
+        resolve_oc_user_fn=resolve_oc_user,
         add_alert_fn=add_assignment_alert,
         resolve_users_fn=resolve_assignee_users,
         add_assignees_fn=add_assignees,
@@ -322,20 +322,45 @@ def get_assignment_plan(oc_type, headquarter, has_receipt=None,
 HOMOLOGATION_DOCTYPE = "qp_SP_OCUserHomologation"
 
 
-def resolve_oc_user_email(oc_user_id):
-    """Correo homologado del usuario de la OC (o None si no aplica)."""
+def resolve_oc_user(oc_user_id):
+    """Estado del usuario de la OC: homologacion y registro en User."""
     user_id = (oc_user_id or "").strip()
     if not user_id:
-        return None
+        return {
+            "user_id": "",
+            "email": None,
+            "homologated": False,
+            "registered": False,
+            "enabled": False,
+        }
     email = frappe.db.get_value(
         HOMOLOGATION_DOCTYPE, {"user_id": user_id}, "user")
     if not email:
-        return None
-    if not frappe.db.exists("User", email):
-        return None
-    if not frappe.db.get_value("User", email, "enabled"):
-        return None
-    return email
+        return {
+            "user_id": user_id,
+            "email": None,
+            "homologated": False,
+            "registered": False,
+            "enabled": False,
+        }
+    registered = bool(frappe.db.exists("User", email))
+    enabled = bool(
+        registered and frappe.db.get_value("User", email, "enabled"))
+    return {
+        "user_id": user_id,
+        "email": email,
+        "homologated": True,
+        "registered": registered,
+        "enabled": enabled,
+    }
+
+
+def resolve_oc_user_email(oc_user_id):
+    """Correo homologado y asignable del usuario de la OC (o None)."""
+    state = resolve_oc_user(oc_user_id)
+    if state.get("homologated") and state.get("registered") and state.get("enabled"):
+        return state.get("email")
+    return None
 
 
 def add_assignment_alert(detail_name, message, alert_type="ErrorUrgente"):

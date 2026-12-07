@@ -20,18 +20,19 @@
    "unique": 1
   },
   {
+   "description": "Correo del usuario. Puede no estar registrado como User; en ese caso se muestra el nombre de la OC y se asignan los usuarios configurados.",
    "fieldname": "user",
-   "fieldtype": "Link",
+   "fieldtype": "Data",
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "label": "Usuario",
-   "options": "User",
+   "label": "Correo del usuario",
+   "options": "Email",
    "reqd": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-07 18:10:00.000000",
+ "modified": "2026-12-07 18:30:00.000000",
  "modified_by": "Administrator",
  "module": "Qp Supplier Front",
  "name": "qp_SP_OCUserHomologation",

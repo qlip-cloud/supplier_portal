@@ -1014,6 +1014,48 @@ class TestAutoAssignOrderUser(unittest.TestCase):
             "ErrorUrgente",
         )])
 
+    def test_usuario_homologado_no_registrado_asigna_configurados_y_alerta(self):
+        plan = {"level": "specific", "is_oc_user": True,
+                "emails": ["config@x.com"], "sede": "BOG", "oc_type": "01"}
+        state = {"email": "ana@x.com", "homologated": True,
+                 "registered": False, "enabled": False}
+        calls, alerts, callbacks = self._callbacks(
+            plan,
+            {"OC001": {"oc_type": "01", "headquarter": "BOG",
+                       "oc_user_id": "U1", "oc_user_fullname": "Ana"}},
+            homologated={"U1": state},
+        )
+
+        self.assertEqual(auto_assign(**callbacks), ["FAC001"])
+        self.assertEqual(calls, [("FAC001", ["config@x.com"])])
+        self.assertEqual(alerts, [(
+            "D1",
+            "No se asignó al usuario Ana (ana@x.com) porque el correo no está "
+            "registrado como usuario.",
+            "ErrorUrgente",
+        )])
+
+    def test_usuario_homologado_deshabilitado_asigna_configurados_y_alerta(self):
+        plan = {"level": "specific", "is_oc_user": True,
+                "emails": ["config@x.com"], "sede": "BOG", "oc_type": "01"}
+        state = {"email": "ana@x.com", "homologated": True,
+                 "registered": True, "enabled": False}
+        calls, alerts, callbacks = self._callbacks(
+            plan,
+            {"OC001": {"oc_type": "01", "headquarter": "BOG",
+                       "oc_user_id": "U1", "oc_user_fullname": "Ana"}},
+            homologated={"U1": state},
+        )
+
+        self.assertEqual(auto_assign(**callbacks), ["FAC001"])
+        self.assertEqual(calls, [("FAC001", ["config@x.com"])])
+        self.assertEqual(alerts, [(
+            "D1",
+            "No se asignó al usuario Ana (ana@x.com) porque el usuario está "
+            "deshabilitado.",
+            "ErrorUrgente",
+        )])
+
     def test_oc_sin_usuario_asigna_configurados(self):
         plan = {"level": "specific", "is_oc_user": True,
                 "emails": ["config@x.com"], "sede": "BOG", "oc_type": "01"}
