@@ -7,6 +7,9 @@ from qp_supplier_front.uses_cases.documenteme.notification_state import (
     resolve_state,
     resolve_ueve,
 )
+from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
+    merge_purchase_orders,
+)
 
 
 def build_document_params(tax_id, nvfac_esta, nvfac_fini, nvfac_ffin):
@@ -436,11 +439,14 @@ def _set_document_detail_fields(doc, document_data):
         current_state, origin_state, origin_ueve
     )
     doc.nvfac_rfec = convert_to_mariadb_datetime(document_data.get("Nvfac_rfec"))
-    # La OC manual del usuario solo completa el vacio del origen: si
-    # documenteme manda una OC real, esa prevalece.
-    doc.nvfac_orde = origin_po or manual_po
-    if doc.nvfac_esta == "SO" and origin_po:
-        doc.nvfac_esta = "E"
+    # Si el usuario ya ajusto las OC, su seleccion manda: puede haber quitado
+    # la OC que vino mal desde el origen y el re-sync no debe reinyectarla.
+    user_managed = bool(str(doc.get("qp_manual_po_assigned_at") or "").strip())
+    if not user_managed:
+        doc.nvfac_orde = ", ".join(
+            merge_purchase_orders(origin_po, manual_po))
+        if doc.nvfac_esta == "SO" and origin_po:
+            doc.nvfac_esta = "E"
     doc.nvfac_rece = document_data.get("Nvfac_rece")
     doc.nvfac_refe = document_data.get("Nvfac_refe")
     doc.nvsuc_codi = document_data.get("Nvsuc_codi")

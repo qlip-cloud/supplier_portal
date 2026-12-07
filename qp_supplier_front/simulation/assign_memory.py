@@ -16,6 +16,7 @@ from qp_supplier_front.simulation import references_memory
 from qp_supplier_front.uses_cases.documenteme.auto_assign import (
     auto_assign as auto_assign_core,
     is_inventariable_oc_type,
+    merge_user_preferences,
     resolve_assignee_emails,
 )
 from qp_supplier_front.uses_cases.documenteme.notification_state import (
@@ -157,10 +158,7 @@ def _load_assignment_rows(store, oc_type_records=None):
             "oc_type": _normalize_oc_type(config.get("oc_type"), oc_type_records),
             "invoice_type": config.get("invoice_type"),
             "user_emails": [row.get("user_email") for row in child_rows],
-            "user_preferences": {
-                row.get("user_email"): row.get("receipt_preference")
-                for row in child_rows
-            },
+            "user_preferences": merge_user_preferences(child_rows),
             "user_roles": [row.get("role") for row in role_rows],
         })
     return rows
@@ -262,23 +260,20 @@ def run_auto_assign(store, doc_names=None):
 
 
 def memory_mark_pending_oc(store, detail_name):
-    """Marca la factura simulada en "SO" (Sin OC) + timeline."""
+    """Marca la factura simulada en "SO" (Sin OC), sin entrada de timeline.
+
+    Llegar sin OC desde el origen no es una transicion: solo se registra
+    cuando el usuario quita una OC existente (assign_purchase_order).
+    """
     if not detail_name:
         return
     if not store.exists("qp_SP_DocumentDetail", detail_name):
         return
     old_state = store.get_value(
         "qp_SP_DocumentDetail", detail_name, "nvfac_esta")
+    if old_state in ("SO", "SR", "PSA", "BCC", "PA", "PR", "A", "R", "FE"):
+        return
     store.set_value("qp_SP_DocumentDetail", detail_name, "nvfac_esta", "SO")
-    _memory_timeline(store).set_state(
-        detail_name, "SO", old_state=old_state)
-
-
-def _memory_timeline(store):
-    from qp_supplier_front.simulation.timeline_memory import (
-        MemoryTimelineAdapter,
-    )
-    return MemoryTimelineAdapter(store)
 
 
 def _po_exists(store, purchase_order):

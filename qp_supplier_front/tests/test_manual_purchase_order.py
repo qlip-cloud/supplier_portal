@@ -87,14 +87,15 @@ class TestValidateScope(unittest.TestCase):
             self.assertIn("pendiente", module._validate_scope(
                 _doc(nvfac_esta="V")))
 
-    def test_oc_del_origen_no_se_reemplaza(self):
+    def test_oc_del_origen_permite_agregar(self):
+        # La factura puede sumar OC aunque ya traiga una del origen.
         with patch.object(module, "is_service_supplier_doc", return_value=False), \
              patch.object(module, "make_delivery_order_predicate",
                           return_value=lambda doc: False), \
              patch.object(module, "po_exists", return_value=True), \
              patch.object(module, "po_supplier_match", return_value=True):
-            self.assertIn("origen", module._validate_scope(
-                _doc(nvfac_orde="OC-ORIGEN")))
+            self.assertEqual(module._validate_scope(
+                _doc(nvfac_orde="OC-ORIGEN")), "")
 
     def test_oc_inexistente_permite_asignar(self):
         # OC mal escrita: no hay OC valida, la factura se puede asignar.
@@ -192,6 +193,47 @@ class TestGetCandidates(unittest.TestCase):
         data = response_mock.call_args[0][2]
         self.assertEqual(data["manual_purchase_orders"], ["OC-MANUAL"])
 
+    def test_preselecciona_las_oc_actuales(self):
+        """El modal preselecciona la seleccion vigente para poder ajustarla."""
+        frappe_mock = MagicMock()
+        frappe_mock.get_all.return_value = []
+        response_mock = MagicMock()
+
+        with patch.object(module, "frappe", frappe_mock), \
+             patch.object(module, "response", response_mock), \
+             patch.object(module, "_has_permission", return_value=True), \
+             patch.object(module, "_get_doc", return_value=_doc(
+                 nvfac_orde="OC-ORIGEN, OC-MANUAL",
+                 qp_manual_purchase_order="OC-ORIGEN, OC-MANUAL")), \
+             patch.object(module, "_validate_scope", return_value=""), \
+             patch.object(module, "get_supplier_by_tax_id", return_value="SUP"):
+            module.get_purchase_order_candidates("SUP:FC1")
+
+        data = response_mock.call_args[0][2]
+        self.assertEqual(
+            data["declared_purchase_orders"], ["OC-ORIGEN", "OC-MANUAL"])
+        self.assertEqual(
+            data["manual_purchase_orders"], ["OC-ORIGEN", "OC-MANUAL"])
+
+    def test_incluye_oc_actual_que_no_es_candidata(self):
+        """Una OC actual inexistente se muestra para poder quitarla."""
+        frappe_mock = MagicMock()
+        frappe_mock.get_all.return_value = []
+        response_mock = MagicMock()
+
+        with patch.object(module, "frappe", frappe_mock), \
+             patch.object(module, "response", response_mock), \
+             patch.object(module, "_has_permission", return_value=True), \
+             patch.object(module, "_get_doc", return_value=_doc(
+                 nvfac_orde="OC-REP-28996")), \
+             patch.object(module, "_validate_scope", return_value=""), \
+             patch.object(module, "get_supplier_by_tax_id", return_value="SUP"):
+            module.get_purchase_order_candidates("SUP:FC1")
+
+        orders = response_mock.call_args[0][2]["orders"]
+        self.assertEqual([row["name"] for row in orders], ["OC-REP-28996"])
+        self.assertTrue(orders[0].get("is_current"))
+
     def test_incluye_ordenes_en_borrador(self):
         """Las POs sincronizadas sin submitir tambien son candidatas."""
         frappe_mock = MagicMock()
@@ -285,6 +327,52 @@ class TestAssignPurchaseOrder(unittest.TestCase):
             orders='["OC1", "OC2"]')
         values = frappe_mock.db.set_value.call_args[0][2]
         self.assertEqual(values["qp_manual_purchase_order"], "OC1, OC2")
+
+    def test_agregar_oc_a_la_del_origen(self):
+        frappe_mock, response_mock, timeline, _ = self._run(
+            doc=_doc(nvfac_orde="OC-ORIGEN"),
+            orders='["OC-ORIGEN", "OC-NUEVA"]')
+        values = frappe_mock.db.set_value.call_args[0][2]
+        self.assertEqual(
+            values["qp_manual_purchase_order"], "OC-ORIGEN, OC-NUEVA")
+        self.assertEqual(values["nvfac_orde"], "OC-ORIGEN, OC-NUEVA")
+        self.assertEqual(values["nvfac_esta"], "E")
+        self.assertEqual(response_mock.call_args[0][0], 200)
+
+    def test_quita_oc_de_origen_y_deja_la_nueva(self):
+        frappe_mock, response_mock, timeline, _ = self._run(
+            doc=_doc(nvfac_orde="OC-ORIGEN"), orders="OC-NUEVA")
+        values = frappe_mock.db.set_value.call_args[0][2]
+        self.assertEqual(values["qp_manual_purchase_order"], "OC-NUEVA")
+        self.assertEqual(values["nvfac_orde"], "OC-NUEVA")
+        self.assertEqual(response_mock.call_args[0][0], 200)
+
+    def test_quitar_manual_conserva_la_de_origen_seleccionada(self):
+        frappe_mock, response_mock, timeline, _ = self._run(
+            doc=_doc(
+                nvfac_orde="OC-ORIGEN, OC-MANUAL",
+                qp_manual_purchase_order="OC-ORIGEN, OC-MANUAL",
+                nvfac_esta="E"),
+            orders='["OC-ORIGEN"]')
+        values = frappe_mock.db.set_value.call_args[0][2]
+        self.assertEqual(values["qp_manual_purchase_order"], "OC-ORIGEN")
+        self.assertEqual(values["nvfac_orde"], "OC-ORIGEN")
+        self.assertEqual(response_mock.call_args[0][0], 200)
+
+    def test_quitar_todas_las_oc_marca_sin_oc(self):
+        frappe_mock, response_mock, timeline, approve_core = self._run(
+            doc=_doc(nvfac_orde="OC-ORIGEN", nvfac_esta="E"), orders="[]")
+        values = frappe_mock.db.set_value.call_args[0][2]
+        self.assertEqual(values["qp_manual_purchase_order"], "")
+        self.assertEqual(values["nvfac_orde"], "")
+        self.assertEqual(values["nvfac_esta"], "SO")
+        # Quitar una OC existente si es una transicion: se registra el
+        # estado previo para que el timeline muestre Registrado -> Sin OC.
+        timeline.set_state.assert_called_once_with(
+            "SUP:FC1", "SO", old_state="E")
+        self.assertEqual(response_mock.call_args[0][0], 200)
+        self.assertTrue(response_mock.call_args[0][2]["cleared"])
+        approve_core.assert_not_called()
 
     def test_oc_de_otro_proveedor_rechaza(self):
         frappe_mock, response_mock, timeline, _ = self._run(
