@@ -367,7 +367,7 @@ class TestAssignPurchaseOrder(unittest.TestCase):
         self.assertEqual(values["nvfac_orde"], "")
         self.assertEqual(values["nvfac_esta"], "SO")
         # Quitar una OC existente si es una transicion: se registra el
-        # estado previo para que el timeline muestre Registrado -> Sin OC.
+        # estado previo para que el timeline muestre En Validación -> Sin OC.
         timeline.set_state.assert_called_once_with(
             "SUP:FC1", "SO", old_state="E")
         self.assertEqual(response_mock.call_args[0][0], 200)

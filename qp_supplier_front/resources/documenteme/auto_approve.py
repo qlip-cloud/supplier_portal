@@ -694,7 +694,7 @@ def _demote_unregistrable(result, data):
 
     Una factura promovida a "V" que al aprobarse no logra combinacion de
     recepciones (p. ej. otra factura de la misma OC se quedo con los recibos)
-    vuelve a "E" (Registrado) en lugar de quedar atascada en "V". No inserta
+    vuelve a "E" (En Validación) en lugar de quedar atascada en "V". No inserta
     alerta: el proximo ciclo la re-evalua y, si llegan recibos que la completen,
     se vuelve a promover y aprobar; mientras tanto queda disponible para que el
     flujo de asignacion la asigne.
