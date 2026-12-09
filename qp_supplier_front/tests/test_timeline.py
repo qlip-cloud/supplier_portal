@@ -119,7 +119,7 @@ class TestRealTimelineAdapter(unittest.TestCase):
         self.assertEqual(entry["type"], "documenteme")
         self.assertEqual(entry["entry_by"], "Documenteme")
         self.assertIn("030", entry["message"])
-        self.assertIn("Registrado", entry["message"])
+        self.assertIn("En Validación", entry["message"])
         self.assertTrue(self.frappe.db.sql.called)
 
     def test_get_solo_filas_timeline(self):
@@ -380,7 +380,7 @@ class TestDocumentemeEntry(unittest.TestCase):
             "030", "E", "E", "Documenteme", "2026-01-01 00:00:00")
         self.assertEqual(entry["type"], "documenteme")
         self.assertIn("evento 030", entry["message"])
-        self.assertIn("Registrado", entry["message"])
+        self.assertIn("En Validación", entry["message"])
         self.assertNotIn("Cambio de estado", entry["message"])
 
     def test_evento_con_cambio_de_estado(self):
