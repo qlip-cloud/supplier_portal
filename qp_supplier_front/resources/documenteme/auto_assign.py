@@ -537,7 +537,7 @@ def mark_pending_oc(detail_name):
         return
 
     # Llegar sin OC desde el origen no es una transicion: la factura se marca
-    # SO sin agregar "Registrado -> Sin OC" al timeline. El cambio si se
+    # SO sin agregar "En Validación -> Sin OC" al timeline. El cambio si se
     # registra cuando el usuario quita una OC existente (ver
     # purchase_order_reference.assign_purchase_order).
     frappe.db.set_value(

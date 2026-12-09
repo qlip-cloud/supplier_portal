@@ -7,7 +7,7 @@ No tiene imports a Frappe. Todas las dependencias de infraestructura
 (DB, API, persistencia) son inyectadas como callbacks.
 
 Modelo de estados (tabla de estatus actual):
-- "E": Registrado.
+- "E": En Validación.
 - "V": Analisis / no definitivo (Nvfac_ueve != 031/033).
 - "A": Aprobado (final, tras notificar 033 a documenteme).
 - "R": Rechazado (final).
@@ -1392,7 +1392,7 @@ def plan_unregistrable(docs, errors, force=False):
 
     Devuelve la lista de docs que estaban en estado "V" (Lista para Registro)
     y fallaron la regla OC - recepcion - montos en la validacion/asignacion,
-    para que el flujo automatico las devuelva a "E" (Registrado) y queden
+    para que el flujo automatico las devuelva a "E" (En Validación) y queden
     disponibles para asignacion. En modo forzado (force) no se degrada nada:
     el usuario confirmo explicitamente omitir esas advertencias.
     """

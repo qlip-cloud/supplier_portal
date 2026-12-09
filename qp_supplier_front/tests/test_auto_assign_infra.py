@@ -614,7 +614,7 @@ class TestMarkPendingOc(unittest.TestCase):
     def test_desde_e_marca_so_sin_timeline_para_sin_oc_inicial(self):
         frappe_mock, timeline_cls = self._run("E")
         # Llegar sin OC desde el origen no es una transicion: solo se cambia
-        # el estado, sin entrada "Registrado -> Sin OC".
+        # el estado, sin entrada "En Validación -> Sin OC".
         frappe_mock.db.set_value.assert_called_once_with(
             "qp_SP_DocumentDetail", "DETAIL-1", "nvfac_esta", "SO")
         timeline_cls.assert_not_called()

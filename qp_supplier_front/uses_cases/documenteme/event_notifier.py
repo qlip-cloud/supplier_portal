@@ -4,7 +4,7 @@ from qp_supplier_front.constant.endpoint import DOCUMENTEME_EVENT_DOCUMENT
 EVENT_ORDER = ["030", "032", "031"]
 
 # Estados validos de documenteme por evento. Documenteme solo reconoce
-# E (Registrado), A (Aprobado), R (Rechazado), V. Los estados internos
+# E (En Validación), A (Aprobado), R (Rechazado), V. Los estados internos
 # (BCC, PA, PR) nunca deben salir en los payloads de notificacion.
 DOCUMENTEME_EVENT_STATES = {
     "030": "E",
