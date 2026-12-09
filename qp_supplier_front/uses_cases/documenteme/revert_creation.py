@@ -96,7 +96,7 @@ def is_manual_only(doc):
 def build_history_message(motive):
     """Entrada de historial para la reversion local."""
     return (
-        "Factura revertida manualmente de Creada en BC a Registrado. "
+        "Factura revertida manualmente de Creada en BC al estado En Validación. "
         "Motivo: {}"
     ).format(clean_motive(motive))
 
@@ -113,7 +113,7 @@ def build_created_history_message(old_bc_number, motive, bc_notified=False):
         else "Aviso a BC: pendiente (servicio no disponible)."
     )
     return (
-        "Factura revertida manualmente de Creada en BC a Registrado "
+        "Factura revertida manualmente de Creada en BC al estado En Validación "
         "(documento BC {} desvinculado). Motivo: {}. {}"
     ).format(old_bc_number or "-", clean_motive(motive), status)
 

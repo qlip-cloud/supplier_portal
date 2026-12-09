@@ -2,7 +2,7 @@
 """
 revert_creation.py (documenteme) - recursos
 ===========================================
-Revierte una factura en "BCC" (Creada en BC) a "E" (Registrado) desde la
+Revierte una factura en "BCC" (Creada en BC) a "E" (En Validación) desde la
 vista del portal.
 
 Dos caminos:
@@ -221,7 +221,7 @@ def revert_creation(doc_name, motive):
         frappe.db.commit()
         response(
             200,
-            "Factura revertida a Registrado",
+            "Factura revertida al estado En Validación",
             {"mode": mode, "performed": True},
         )
 

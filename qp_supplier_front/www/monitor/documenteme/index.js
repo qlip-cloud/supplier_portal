@@ -626,7 +626,7 @@ $(document).ready(function () {
 
     var TIMELINE_STATE_LABELS = {
         "A": "Aprobado",
-        "E": "Registrado",
+        "E": "En Validación",
         "V": "Lista para Registro",
         "R": "Rechazada",
         "BCC": "Creada en BC",
@@ -2159,7 +2159,7 @@ $(document).ready(function () {
         }
         var REF_INVOICE_STATE_LABELS = {
             "A": "Aprobada",
-            "E": "Registrada",
+            "E": "En Validación",
             "V": "Lista para Registro",
             "R": "Rechazada",
             "BCC": "Creada en GP",
