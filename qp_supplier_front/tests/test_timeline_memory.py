@@ -42,14 +42,14 @@ class TestPureCore(unittest.TestCase):
         entry = build_state_entry("E", "V", "Admin", "2026-09-01 11:00:00")
         self.assertEqual(entry["type"], "estado")
         self.assertEqual(entry["message"],
-                         "Cambio de estado: Registrado -> Lista para Registro")
+                         "Cambio de estado: En Validación -> Lista para Registro")
         self.assertEqual(entry["old_state"], "E")
         self.assertEqual(entry["new_state"], "V")
 
     def test_build_state_entry_label_estado_rechazo(self):
         entry = build_state_entry("E", "PR", "Admin", "2026-09-01 11:00:00")
         self.assertEqual(entry["message"],
-                         "Cambio de estado: Registrado -> En proceso de rechazo")
+                         "Cambio de estado: En Validación -> En proceso de rechazo")
 
     def test_build_state_entry_manual_por_defecto(self):
         entry = build_state_entry("E", "V", "Admin", "2026-09-01 11:00:00")

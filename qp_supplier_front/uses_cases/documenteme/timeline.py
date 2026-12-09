@@ -41,7 +41,7 @@ CREATION_MESSAGE = "Factura registrada en el sistema"
 # (list.html / select de estado) para que el timeline diga lo mismo que el app.
 STATE_LABELS = {
     "A": "Aprobado",
-    "E": "Registrado",
+    "E": "En Validación",
     "V": "Lista para Registro",
     "R": "Rechazada",
     "BCC": "Creada en BC",
