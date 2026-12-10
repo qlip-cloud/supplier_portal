@@ -11,6 +11,9 @@ se siembran para que approve/assign/reject tengan input.
 """
 
 
+from qp_supplier_front.uses_cases.documenteme.item_codes import (
+    normalize_homologation_map,
+)
 from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
     parse_purchase_orders,
 )
@@ -251,7 +254,11 @@ def memory_get_po_items(store, purchase_order):
 
 
 def memory_get_homologation_map(store, supplier):
-    """Mapa {supplier_item_code: bc_item_code} activo del proveedor."""
+    """Mapa {supplier_item_code: bc_item_code} activo del proveedor.
+
+    Las claves se normalizan (trim + upper) para que el match no dependa de
+    mayusculas/minusculas (ver `uses_cases/documenteme/item_codes.py`).
+    """
     if not supplier:
         return {}
     rows = store.query(
@@ -259,11 +266,11 @@ def memory_get_homologation_map(store, supplier):
         filters={"supplier": supplier, "active": 1},
         fields=["supplier_item_code", "bc_item_code"],
     )
-    return {
+    return normalize_homologation_map({
         row.get("supplier_item_code"): row.get("bc_item_code")
         for row in rows
         if row.get("supplier_item_code")
-    }
+    })
 
 
 def memory_get_invoice_detail_lines(store, doc_name):

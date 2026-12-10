@@ -58,6 +58,20 @@ class HomologateTest(unittest.TestCase):
         self.assertEqual(lines[0]["qty"], 50)
         self.assertEqual(missing, ["Z"])
 
+    def test_match_ignora_mayusculas_y_espacios(self):
+        # Caso real SETT0501467: factura "582759_A Back" vs homologacion
+        # "582759_A BACK". No debe reportarse como faltante.
+        detail = [
+            {"nvpro_codi": " 582759_A Back ", "nvdet_tcan": 15000,
+             "nvdet_valo": 76.15},
+        ]
+        lines, missing = homologate_invoice_lines(
+            detail, {"582759_A BACK": "582759_A BACK"})
+        self.assertEqual(missing, [])
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["item_code"], "582759_A BACK")
+        self.assertEqual(lines[0]["source_code"], "582759_A Back")
+
 
 class ConsolidateTest(unittest.TestCase):
 

@@ -1499,6 +1499,17 @@ class TestHomologateLines(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertEqual(lines[0]["item_code"], "B-1")
 
+    def test_match_ignora_mayusculas_y_espacios(self):
+        detail_lines = [
+            {"nvpro_codi": " 582759_A Back ", "nvdet_tcan": 1,
+             "nvdet_valo": 76.15},
+        ]
+        lines, missing = homologate_lines(
+            detail_lines, {"582759_A BACK": "582759_A BACK"})
+        self.assertEqual(missing, [])
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["item_code"], "582759_A BACK")
+
     def test_linea_sin_codigo_proveedor_se_omite(self):
         detail_lines = [
             {"nvpro_codi": "", "nvdet_tcan": 1, "nvdet_valo": 10},

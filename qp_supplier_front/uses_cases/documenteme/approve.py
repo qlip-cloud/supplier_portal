@@ -41,6 +41,10 @@ from qp_supplier_front.uses_cases.documenteme.conversion import (
     is_cash_invoice,
     is_credit_note,
 )
+from qp_supplier_front.uses_cases.documenteme.item_codes import (
+    normalize_homologation_map,
+    normalize_item_code,
+)
 from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
     header_purchase_order,
     parse_purchase_orders,
@@ -827,11 +831,12 @@ def consolidate_gp_lines(detail_lines, homologation_map, oc_items=None,
 
     agg = {}
     missing = []
+    lookup = normalize_homologation_map(homologation_map)
     for line in (detail_lines or []):
         supplier_code = line.get("nvpro_codi")
         if not supplier_code:
             continue
-        bc_code = (homologation_map or {}).get(supplier_code)
+        bc_code = lookup.get(normalize_item_code(supplier_code))
         if not bc_code:
             if supplier_code not in missing:
                 missing.append(supplier_code)
@@ -1018,11 +1023,12 @@ def homologate_lines(detail_lines, homologation_map, order_no="", receiving_no="
     """
     lines = []
     missing_codes = []
+    lookup = normalize_homologation_map(homologation_map)
     for i, line in enumerate(detail_lines or []):
         supplier_code = line.get("nvpro_codi")
         if not supplier_code:
             continue
-        bc_item_code = (homologation_map or {}).get(supplier_code)
+        bc_item_code = lookup.get(normalize_item_code(supplier_code))
         if not bc_item_code:
             missing_codes.append(supplier_code)
             continue

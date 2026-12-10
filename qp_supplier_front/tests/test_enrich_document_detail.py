@@ -663,6 +663,23 @@ class TestEnrichPriceMismatch(unittest.TestCase):
         self.assertFalse(
             document["productos_orden_compra"][0]["precio_difiere"])
 
+    def test_marca_precio_aunque_el_codigo_cambie_de_mayusculas(self):
+        # La factura trae el codigo en minusculas y la homologacion en
+        # mayusculas: el emparejamiento debe seguir funcionando.
+        refs = _PriceFakeRefs()
+        document = {
+            "name": "DOC1",
+            "nvpro_ndoc": "9001",
+            "nvfac_orde": "OC111",
+            "nvfac_esta": "A",
+            "detail_lines": [{"nvpro_codi": "sup-1", "nvdet_valo": 1200}],
+        }
+        self._run(document, refs)
+
+        self.assertTrue(document["detail_lines"][0]["precio_difiere"])
+        self.assertTrue(
+            document["productos_orden_compra"][0]["precio_difiere"])
+
     def test_refs_sin_soporte_de_homologacion_no_falla(self):
         refs = _DetailFakeRefs()
         document = {

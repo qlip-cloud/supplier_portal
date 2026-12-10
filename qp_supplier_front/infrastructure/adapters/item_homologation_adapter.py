@@ -42,9 +42,18 @@ def get_homologation_map(supplier, frappe_module=None):
 
     Solo considera registros activos (active=1). Si el proveedor no existe
     retorna un dict vacio.
+
+    Las claves se normalizan (trim + upper) para que el match no dependa de
+    mayusculas/minusculas: la factura puede traer "582759_A Back" y la
+    homologacion "582759_A BACK". Usar siempre `normalize_item_code` al
+    consultar el mapa.
     """
     if frappe_module is None:
         import frappe as frappe_module
+
+    from qp_supplier_front.uses_cases.documenteme.item_codes import (
+        normalize_homologation_map,
+    )
 
     if not supplier:
         return {}
@@ -54,11 +63,11 @@ def get_homologation_map(supplier, frappe_module=None):
         filters={"supplier": supplier, "active": 1},
         fields=["supplier_item_code", "bc_item_code"],
     )
-    return {
+    return normalize_homologation_map({
         row.get("supplier_item_code"): row.get("bc_item_code")
         for row in rows
         if row.get("supplier_item_code")
-    }
+    })
 
 
 def get_invoice_detail_lines(document_name, frappe_module=None):

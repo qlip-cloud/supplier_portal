@@ -13,6 +13,10 @@ que la propia vista no cambia: con data presente usa el adaptador de memoria,
 sin data usa el real.
 """
 
+from qp_supplier_front.uses_cases.documenteme.item_codes import (
+    normalize_homologation_map,
+    normalize_item_code,
+)
 from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
     parse_purchase_orders,
 )
@@ -435,13 +439,15 @@ def _group_indexes_by_code(items, homologation_map):
     item_code. Los items sin codigo resoluble (sin homologacion) se omiten.
     """
     grouped = {}
+    lookup = None if homologation_map is None else normalize_homologation_map(
+        homologation_map)
     for index, item in enumerate(items or []):
-        if homologation_map is None:
+        if lookup is None:
             code = item.get("codigo")
         else:
-            code = homologation_map.get(item.get("nvpro_codi"))
+            code = lookup.get(normalize_item_code(item.get("nvpro_codi")))
         if code:
-            grouped.setdefault(code, []).append(index)
+            grouped.setdefault(normalize_item_code(code), []).append(index)
     return grouped
 
 

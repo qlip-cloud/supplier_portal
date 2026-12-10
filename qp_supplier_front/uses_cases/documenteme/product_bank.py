@@ -21,6 +21,11 @@ Forma de las lineas de factura homologadas:
     {item_code, qty, rate, source_code}
 """
 
+from qp_supplier_front.uses_cases.documenteme.item_codes import (
+    normalize_homologation_map,
+    normalize_item_code,
+)
+
 DEFAULT_EPSILON = 0.01
 
 REASON_NOT_RECEIVED = "not_received"
@@ -70,13 +75,14 @@ def homologate_invoice_lines(detail_lines, homologation_map):
     """
     lines = []
     missing = []
+    lookup = normalize_homologation_map(homologation_map)
     for row in (detail_lines or []):
         source = str(row.get("nvpro_codi") or "").strip()
         if not source:
             if "-" not in missing:
                 missing.append("-")
             continue
-        mapped = (homologation_map or {}).get(source)
+        mapped = lookup.get(normalize_item_code(source))
         if not mapped:
             if source not in missing:
                 missing.append(source)

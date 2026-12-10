@@ -296,6 +296,21 @@ class TestConsolidateGpLines(unittest.TestCase):
         self.assertEqual(missing, ["SUP-9"])
         self.assertEqual(lines, [])
 
+    def test_homologacion_ignora_mayusculas_y_espacios(self):
+        # Caso real SETT0501466: la factura trae "582762_A Back" y la
+        # homologacion "582762_A BACK". Deben matchear igual.
+        oc = [{"item_code": "582762_A BACK", "idx": 1, "uom": "UN"}]
+        lines, missing = consolidate_gp_lines(
+            [self._detail(" 582762_A Back ", 40000, 76.0)],
+            {"582762_A BACK": "582762_A BACK"},
+            oc_items=oc,
+            order_no="OC2026-000685",
+        )
+        self.assertEqual(missing, [])
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["item_code"], "582762_A BACK")
+        self.assertAlmostEqual(lines[0]["rate"], 76.0)
+
 
 class TestApplyInvoiceUnitPrices(unittest.TestCase):
     """El precio unitario GP lo fija la factura, no la OC/recepcion."""
