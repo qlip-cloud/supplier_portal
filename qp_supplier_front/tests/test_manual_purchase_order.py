@@ -54,12 +54,12 @@ class TestValidateScope(unittest.TestCase):
                           return_value=lambda doc: False):
             self.assertEqual(module._validate_scope(_doc()), "")
 
-    def test_contado(self):
+    def test_contado_permite_asignar(self):
         with patch.object(module, "is_service_supplier_doc", return_value=False), \
              patch.object(module, "make_delivery_order_predicate",
                           return_value=lambda doc: False):
-            self.assertIn("credito", module._validate_scope(
-                _doc(nvfac_conv="1")))
+            self.assertEqual(module._validate_scope(
+                _doc(nvfac_conv="1")), "")
 
     def test_nota_credito(self):
         with patch.object(module, "is_service_supplier_doc", return_value=False), \
@@ -280,6 +280,7 @@ class TestAssignPurchaseOrder(unittest.TestCase):
         reassign = reassign if reassign is not None else {
             "reassigned": True, "previous": ["a@x.com"], "users": ["b@x.com"]}
         approve_core = approve_core or MagicMock(return_value={"ok": True})
+        auto_approve_mock = MagicMock(return_value={"enqueued": 1})
 
         patches = [
             patch.object(module, "frappe", frappe_mock),
@@ -295,8 +296,7 @@ class TestAssignPurchaseOrder(unittest.TestCase):
             patch.object(module, "reassign_to_oc_group",
                          return_value=reassign),
             patch.object(module, "run_auto_assign"),
-            patch.object(module, "run_auto_approve"),
-            patch.object(module, "run_auto_reject"),
+            patch.object(module, "run_auto_approve", auto_approve_mock),
             patch.object(module, "approve_documents_core", approve_core),
             patch.object(module, "resolve_backend", return_value="BC"),
             patch("qp_supplier_front.infrastructure.adapters.timeline_adapter.RealTimelineAdapter",
@@ -310,26 +310,31 @@ class TestAssignPurchaseOrder(unittest.TestCase):
             for item in reversed(patches):
                 item.stop()
 
-        return frappe_mock, response_mock, timeline, approve_core
+        return (
+            frappe_mock, response_mock, timeline, approve_core,
+            auto_approve_mock,
+        )
 
     def test_persiste_y_dispara_flujo(self):
-        frappe_mock, response_mock, timeline, _ = self._run()
+        frappe_mock, response_mock, timeline, _, auto_approve_mock = self._run()
         values = frappe_mock.db.set_value.call_args[0][2]
         self.assertEqual(values["qp_manual_purchase_order"], "OC1")
         self.assertEqual(values["nvfac_orde"], "OC1")
         self.assertEqual(values["nvfac_esta"], "E")
         self.assertEqual(values["qp_manual_po_assigned_by"], "u@x.com")
         timeline.add_assignment.assert_called_once()
+        auto_approve_mock.assert_called_once_with(
+            enqueue=True, doc_names=["SUP:FC1"])
         self.assertEqual(response_mock.call_args[0][0], 200)
 
     def test_multi_oc(self):
-        frappe_mock, response_mock, timeline, _ = self._run(
+        frappe_mock, response_mock, timeline, _, _ = self._run(
             orders='["OC1", "OC2"]')
         values = frappe_mock.db.set_value.call_args[0][2]
         self.assertEqual(values["qp_manual_purchase_order"], "OC1, OC2")
 
     def test_agregar_oc_a_la_del_origen(self):
-        frappe_mock, response_mock, timeline, _ = self._run(
+        frappe_mock, response_mock, timeline, _, _ = self._run(
             doc=_doc(nvfac_orde="OC-ORIGEN"),
             orders='["OC-ORIGEN", "OC-NUEVA"]')
         values = frappe_mock.db.set_value.call_args[0][2]
@@ -340,7 +345,7 @@ class TestAssignPurchaseOrder(unittest.TestCase):
         self.assertEqual(response_mock.call_args[0][0], 200)
 
     def test_quita_oc_de_origen_y_deja_la_nueva(self):
-        frappe_mock, response_mock, timeline, _ = self._run(
+        frappe_mock, response_mock, timeline, _, _ = self._run(
             doc=_doc(nvfac_orde="OC-ORIGEN"), orders="OC-NUEVA")
         values = frappe_mock.db.set_value.call_args[0][2]
         self.assertEqual(values["qp_manual_purchase_order"], "OC-NUEVA")
@@ -348,7 +353,7 @@ class TestAssignPurchaseOrder(unittest.TestCase):
         self.assertEqual(response_mock.call_args[0][0], 200)
 
     def test_quitar_manual_conserva_la_de_origen_seleccionada(self):
-        frappe_mock, response_mock, timeline, _ = self._run(
+        frappe_mock, response_mock, timeline, _, _ = self._run(
             doc=_doc(
                 nvfac_orde="OC-ORIGEN, OC-MANUAL",
                 qp_manual_purchase_order="OC-ORIGEN, OC-MANUAL",
@@ -360,7 +365,7 @@ class TestAssignPurchaseOrder(unittest.TestCase):
         self.assertEqual(response_mock.call_args[0][0], 200)
 
     def test_quitar_todas_las_oc_marca_sin_oc(self):
-        frappe_mock, response_mock, timeline, approve_core = self._run(
+        frappe_mock, response_mock, timeline, approve_core, _ = self._run(
             doc=_doc(nvfac_orde="OC-ORIGEN", nvfac_esta="E"), orders="[]")
         values = frappe_mock.db.set_value.call_args[0][2]
         self.assertEqual(values["qp_manual_purchase_order"], "")
@@ -374,20 +379,62 @@ class TestAssignPurchaseOrder(unittest.TestCase):
         self.assertTrue(response_mock.call_args[0][2]["cleared"])
         approve_core.assert_not_called()
 
+    def test_quitar_todas_las_oc_en_contado_vuelve_a_e(self):
+        frappe_mock, response_mock, timeline, approve_core, auto_approve_mock = self._run(
+            doc=_doc(nvfac_conv="1", nvfac_orde="OC-ORIGEN", nvfac_esta="E"),
+            orders="[]")
+        values = frappe_mock.db.set_value.call_args[0][2]
+        self.assertEqual(values["qp_manual_purchase_order"], "")
+        self.assertEqual(values["nvfac_orde"], "")
+        self.assertEqual(values["nvfac_esta"], "E")
+        timeline.set_state.assert_called_once_with(
+            "SUP:FC1", "E", old_state="E")
+        self.assertEqual(response_mock.call_args[0][0], 200)
+        self.assertTrue(response_mock.call_args[0][2]["cleared"])
+        approve_core.assert_not_called()
+        auto_approve_mock.assert_not_called()
+
     def test_oc_de_otro_proveedor_rechaza(self):
-        frappe_mock, response_mock, timeline, _ = self._run(
+        frappe_mock, response_mock, timeline, _, _ = self._run(
             po_supplier=False)
         self.assertEqual(response_mock.call_args[0][0], 400)
         frappe_mock.db.set_value.assert_not_called()
         timeline.add_assignment.assert_not_called()
 
     def test_asignar_y_aprobar(self):
-        _, response_mock, _, approve_core = self._run(approve="true")
+        _, response_mock, _, approve_core, auto_approve_mock = self._run(approve="true")
         approve_core.assert_called_once()
+        auto_approve_mock.assert_not_called()
         self.assertEqual(response_mock.call_args[0][0], 200)
 
+    def test_contado_solo_asigna(self):
+        _, response_mock, _, approve_core, auto_approve_mock = self._run(
+            doc=_doc(nvfac_conv="1"))
+        approve_core.assert_not_called()
+        auto_approve_mock.assert_not_called()
+        self.assertEqual(response_mock.call_args[0][0], 200)
+        result = response_mock.call_args[0][2]["result"]
+        self.assertTrue(result.get("skipped"))
+        self.assertEqual(result.get("reason"), "cash_manual_approval")
+
+    def test_contado_con_approve_no_aprueba(self):
+        _, response_mock, _, approve_core, auto_approve_mock = self._run(
+            doc=_doc(nvfac_conv="1"), approve="true")
+        approve_core.assert_not_called()
+        auto_approve_mock.assert_not_called()
+        self.assertEqual(response_mock.call_args[0][0], 200)
+
+    def test_no_dispara_auto_reject(self):
+        reject_mock = MagicMock()
+        with patch(
+            "qp_supplier_front.resources.documenteme.auto_reject.run_auto_reject",
+            reject_mock,
+        ):
+            self._run()
+        reject_mock.assert_not_called()
+
     def test_sin_grupo_conserva_asignados(self):
-        _, response_mock, timeline, _ = self._run(
+        _, response_mock, timeline, _, _ = self._run(
             reassign={"reassigned": False, "reason": "sin_grupo"})
         message = timeline.add_assignment.call_args[0][1]
         self.assertIn("conservan los asignados", message)
