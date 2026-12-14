@@ -19,6 +19,27 @@ def get_last_creation(doctype, supplier_id, order_field):
     return latest[0] if latest else None
 
 
+def get_oldest_open_invoice(doctype, supplier_id, order_field):
+    """Oldest locally-open invoice date for a supplier.
+
+    A status change does not move the invoice date, so a window anchored at
+    the newest record or the checkpoint would never re-fetch an older open
+    invoice. Re-checking from this date keeps the status reconciled.
+    """
+    oldest = frappe.db.get_list(
+        doctype,
+        filters={
+            "supplier": supplier_id,
+            "status": "Abierto",
+            order_field: ["is", "set"],
+        },
+        pluck=order_field,
+        order_by="{} asc".format(order_field),
+        limit=1,
+    )
+    return oldest[0] if oldest else None
+
+
 def get_bc_suppliers():
     return frappe.db.get_list("Supplier", pluck="name")
 

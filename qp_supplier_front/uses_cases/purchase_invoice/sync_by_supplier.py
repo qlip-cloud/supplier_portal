@@ -42,6 +42,7 @@ from qp_supplier_front.infrastructure.adapters.fetch_oauth_adapter import (
 from qp_supplier_front.infrastructure.adapters.filter_adapter import (
     get_last_creation,
     get_existing_ids,
+    get_oldest_open_invoice,
 )
 from qp_supplier_front.infrastructure.adapters.commit_adapter import (
     commit,
@@ -52,6 +53,7 @@ from qp_supplier_front.infrastructure.adapters.log_adapter import build_sync_log
 from qp_supplier_front.infrastructure.strategies.registry import get_strategy
 from qp_supplier_front.services.flow_config import resolve_flow
 from qp_supplier_front.services.sync_window import (
+    coerce_datetime,
     compute_sync_start,
     generate_date_windows,
     resolve_on_demand_start,
@@ -122,14 +124,16 @@ def _resolve_start(supplier_id, flow, mode, today):
     strategy = get_strategy(flow)
     initial = get_initial_sync_date()
 
+    if mode == "full":
+        return compute_sync_start(None, today, historical_start=initial)
+
     if mode == "incremental":
-        return compute_sync_start(
+        start = compute_sync_start(
             get_checkpoint(supplier_id, CHECKPOINT_FIELD),
             today,
             historical_start=initial,
         )
-    if mode == "full":
-        return compute_sync_start(None, today, historical_start=initial)
+        return _include_open_invoices(supplier_id, strategy, start)
 
     checkpoint = get_checkpoint(supplier_id, CHECKPOINT_FIELD)
     last_invoice = get_last_creation(
@@ -137,7 +141,27 @@ def _resolve_start(supplier_id, flow, mode, today):
         supplier_id,
         strategy["db_fields"]["order_field"],
     )
-    return resolve_on_demand_start(checkpoint, last_invoice, initial, today)
+    start = resolve_on_demand_start(checkpoint, last_invoice, initial, today)
+    return _include_open_invoices(supplier_id, strategy, start)
+
+
+def _include_open_invoices(supplier_id, strategy, start):
+    """Bring the window back to the oldest locally-open invoice.
+
+    Open invoices are the only ones whose status can change (Abierto ->
+    Historico). Once they are closed the window shrinks naturally.
+    """
+    oldest_open = get_oldest_open_invoice(
+        strategy["doctype"],
+        supplier_id,
+        strategy["db_fields"]["order_field"],
+    )
+    oldest_open = coerce_datetime(oldest_open) if oldest_open else None
+
+    if oldest_open and oldest_open < start:
+        return oldest_open
+
+    return start
 
 
 def _safe_log_error(log_fn, w_start, w_end, error):

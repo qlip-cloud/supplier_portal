@@ -15,10 +15,12 @@ Flujo:
   PO valida) para que se puedan quitar.
 - assign_purchase_order: valida la seleccion completa, la persiste en
   nvfac_orde como la seleccion vigente, reasigna al grupo (oc_type,
-  headquarter) de la OC y dispara el pipeline normal (asignar, aprobar,
-  rechazar). El boton "Solo asignar" ejecuta el pipeline automatico;
-  "Asignar y Aprobar" ademas aprueba en el acto, igual que la referencia de
-  una nota credito.
+  headquarter) de la OC y dispara la asignacion. Para facturas de CREDITO
+  ademas dispara la aprobacion automatica (encolada, atada al flag global
+  auto_approve y a las reglas vigentes). El CONTADO solo asigna la OC: no
+  entra al flujo de aprobacion automatica y queda para aprobacion manual.
+  El parametro `approve` (no expuesto en la UI) conserva la aprobacion
+  manual directa solo para credito.
 
 Reutiliza: parse_purchase_orders, po_supplier_match, get_oc_context, el banco
 de recepciones y el patron de nc_reference.py.
@@ -45,10 +47,7 @@ from qp_supplier_front.resources.documenteme.auto_assign import (
     reassign_to_oc_group,
     run_auto_assign,
 )
-from qp_supplier_front.resources.documenteme.auto_reject import (
-    po_exists,
-    run_auto_reject,
-)
+from qp_supplier_front.resources.documenteme.auto_reject import po_exists
 from qp_supplier_front.resources.response import handler as response
 from qp_supplier_front.uses_cases.documenteme.conversion import (
     is_cash_invoice,
@@ -94,8 +93,6 @@ def _validate_scope(doc):
     """
     if is_credit_note(doc.get("nvtip_docu")):
         return "Las notas de credito usan la referencia de factura"
-    if is_cash_invoice(doc.get("nvfac_conv")):
-        return "Solo aplica a facturas de credito"
     if is_service_supplier_doc(doc):
         return "Un proveedor de servicio no requiere orden de compra"
     if make_delivery_order_predicate()(doc):
@@ -272,22 +269,30 @@ def assign_purchase_order(doc_name, purchase_orders, approve="false"):
         # Sin OC seleccionadas: se quitan todas y la factura queda Sin OC de
         # inmediato (p. ej. la OC del origen vino mal en el envio).
         if not selected:
+            is_cash = is_cash_invoice(doc.get("nvfac_conv"))
+            # En credito, quitar todas las OC deja la factura "Sin OC" (SO).
+            # En contado no existe "Sin OC": vuelve a "En Validacion" (E) y
+            # queda para aprobacion manual.
+            target_state = "E" if is_cash else "SO"
             old_state = doc.get("nvfac_esta")
             frappe.db.set_value("qp_SP_DocumentDetail", doc_name, {
                 "qp_manual_purchase_order": "",
                 "nvfac_orde": "",
                 "qp_manual_po_assigned_by": user,
                 "qp_manual_po_assigned_at": frappe.utils.now(),
-                "nvfac_esta": "SO",
+                "nvfac_esta": target_state,
             })
-            timeline.set_state(doc_name, "SO", old_state=old_state)
+            timeline.set_state(doc_name, target_state, old_state=old_state)
             timeline.add_assignment(
-                doc_name, _build_clear_message(user), user=user)
+                doc_name, _build_clear_message(user, is_cash), user=user)
             run_auto_assign(doc_names=[doc_name])
             frappe.db.commit()
             response(
                 200,
-                "Orden de compra desasociada; factura marcada como Sin OC",
+                "Orden de compra desasociada; la factura queda para "
+                "aprobacion manual"
+                if is_cash
+                else "Orden de compra desasociada; factura marcada como Sin OC",
                 {"orders": [], "cleared": True},
             )
             return
@@ -338,12 +343,23 @@ def assign_purchase_order(doc_name, purchase_orders, approve="false"):
             "reassign": reassign,
         }
 
-        if not _is_true(approve):
-            payload["result"] = run_auto_approve(
-                enqueue=True, doc_names=[doc_name])
-            run_auto_reject(enqueue=True, doc_names=[doc_name])
+        is_cash = is_cash_invoice(doc.get("nvfac_conv"))
+        if not _is_true(approve) or is_cash:
+            # El contado puede agregar la OC, pero no entra al flujo de
+            # aprobacion automatica: queda para aprobacion manual.
+            payload["result"] = (
+                {"skipped": True, "reason": "cash_manual_approval"}
+                if is_cash
+                else run_auto_approve(enqueue=True, doc_names=[doc_name])
+            )
             frappe.db.commit()
-            response(200, "Orden de compra asignada", payload)
+            message = (
+                "Orden de compra asignada; la factura queda pendiente de "
+                "aprobacion manual"
+                if is_cash
+                else "Orden de compra asignada"
+            )
+            response(200, message, payload)
             return
 
         # La OC ya quedo persistida y reasignada: se confirma antes de
@@ -372,7 +388,12 @@ def assign_purchase_order(doc_name, purchase_orders, approve="false"):
             str(error)))
 
 
-def _build_clear_message(user):
+def _build_clear_message(user, is_cash=False):
+    if is_cash:
+        return (
+            "OC desasociada manualmente por {0}. La factura de contado queda "
+            "para aprobacion manual.".format(user)
+        )
     return "OC desasociada manualmente por {0}. Factura marcada como Sin OC.".format(
         user)
 

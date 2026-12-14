@@ -7,11 +7,15 @@ Sin cambios en la logica de mapeo.
 """
 
 
+def resolve_status(invoice):
+    return invoice.get("status")
+
+
 def build_invoice_tuple(invoice, strategy_name, doc_id, now):
     return (
         doc_id,
         invoice.get("invoiceId"),
-        invoice.get("status"),
+        resolve_status(invoice),
         invoice.get("createdate"),
         invoice.get("registrationDate"),
         invoice.get("currency"),

@@ -34,7 +34,7 @@
     "T": ""
 } -%}
 
-{%- set can_add_po = row.nvfac_conv != "1" and row.nvtip_docu != "C" and row.nvfac_esta in ["E", "SO"] -%}
+{%- set can_add_po = row.nvtip_docu != "C" and row.nvfac_esta in ["E", "SO"] -%}
 
 <tr class="card-header" data-row="{{ row.name }}" data-toggle="collapse" data-target="#detail-{{ row.name.replace(':', '_') }}" aria-expanded="false">
     <td class="text-center">
@@ -57,7 +57,7 @@
                 <span class="material-symbols-outlined" style="font-size:18px">add_circle</span>
             </button>
             {% endif %}
-        {% elif row.nvfac_conv != "1" and row.nvtip_docu != "C" and row.nvfac_esta not in ["A", "R", "BCC", "PA", "PR", "PSA", "SR"] %}
+        {% elif row.nvtip_docu != "C" and row.nvfac_esta not in ["A", "R", "BCC", "PA", "PR", "PSA", "SR"] %}
             <button type="button" class="btn-control-purchase-order" data-name="{{ row.name }}" title="Asignar orden de compra" style="border:0;background:none;padding:0;color:#004D90;cursor:pointer;vertical-align:middle">
                 <span class="material-symbols-outlined" style="font-size:18px">add_circle</span>
             </button>
