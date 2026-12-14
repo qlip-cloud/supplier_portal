@@ -8,11 +8,13 @@ Reusa el persist adapter de GP porque persiste en el mismo doctype.
 from qp_supplier_front.infrastructure.strategies.bc.transform import (
     build_invoices,
     filter_invoices,
+    resolve_status,
 )
 from qp_supplier_front.infrastructure.strategies.bc.odata import to_odata_date
 from qp_supplier_front.infrastructure.strategies.gp.persist_adapter import (
     insert_invoices,
     insert_errors,
+    update_invoices,
 )
 
 
@@ -47,6 +49,8 @@ BC_STRATEGY = {
     "doctype": "qp_SP_PurchaseInvoice",
     "request_key": "value",
     "request_key_id": "Document_No",
+    "source_supplier_field": "Vendor_No",
+    "status_fn": resolve_status,
     "transform": build_invoices,
     "filter": filter_invoices,
     "build_param": build_bc_param,
@@ -54,6 +58,7 @@ BC_STRATEGY = {
     "persist": {
         "insert_invoices": insert_invoices,
         "insert_errors": insert_errors,
+        "update_invoices": update_invoices,
     },
 }
 

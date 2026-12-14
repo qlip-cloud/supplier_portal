@@ -63,6 +63,12 @@ def sync_invoices(
         supplier_id=supplier_id,
     )
 
+    existing_invoices = _filter_existing(
+        invoices_data,
+        existing_ids,
+        strategy["request_key_id"],
+    )
+
     new_invoices = _filter_new(
         invoices_data,
         existing_ids,
@@ -74,6 +80,8 @@ def sync_invoices(
     if log_skipped_fn:
         for skip in skipped:
             log_skipped_fn(skip)
+
+    _update_existing_status(strategy, existing_invoices)
 
     if not new_invoices:
         raise ExceptionSyncNoNewRecords(strategy["doctype"])
@@ -117,6 +125,12 @@ def sync_all_invoices(
         candidate_ids,
     )
 
+    existing_invoices = _filter_existing(
+        invoices_data,
+        existing_ids,
+        strategy["request_key_id"],
+    )
+
     new_invoices = _filter_new(
         invoices_data,
         existing_ids,
@@ -128,6 +142,8 @@ def sync_all_invoices(
     if log_skipped_fn:
         for skip in skipped:
             log_skipped_fn(skip)
+
+    _update_existing_status(strategy, existing_invoices)
 
     if not new_invoices:
         raise ExceptionSyncNoNewRecords(strategy["doctype"])
@@ -271,6 +287,12 @@ def sync_invoices_window(
         **supplier_scope
     )
 
+    existing_invoices = _filter_existing(
+        invoices_data,
+        existing_ids,
+        strategy["request_key_id"],
+    )
+
     new_invoices = _filter_new(
         invoices_data,
         existing_ids,
@@ -282,6 +304,8 @@ def sync_invoices_window(
     if log_skipped_fn:
         for skip in skipped:
             _safe(log_skipped_fn, skip)
+
+    _update_existing_status(strategy, existing_invoices)
 
     if not new_invoices:
         _safe_log(
@@ -372,4 +396,31 @@ def _filter_new(invoices_data, existing_ids, id_field):
         inv for inv in invoices_data
         if inv.get(id_field) not in existing_ids
     ]
+
+
+def _filter_existing(invoices_data, existing_ids, id_field):
+    return [
+        inv for inv in invoices_data
+        if inv.get(id_field) in existing_ids
+    ]
+
+
+def _update_existing_status(strategy, invoices_data):
+    """Reconcile the source-owned status of invoices already in the DB.
+
+    Returns 0 when the strategy does not implement the update callback, so
+    existing strategies/callers keep their insert-only behaviour.
+    """
+
+    update_fn = strategy.get("persist", {}).get("update_invoices")
+
+    if not update_fn or not invoices_data:
+        return 0
+
+    return update_fn(
+        invoices_data,
+        strategy["request_key_id"],
+        strategy["source_supplier_field"],
+        strategy.get("status_fn"),
+    )
 

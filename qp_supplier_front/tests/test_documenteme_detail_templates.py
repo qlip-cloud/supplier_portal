@@ -147,6 +147,23 @@ class TestDetailTemplates(unittest.TestCase):
         self.assertIn("Agregar orden de compra", html)
         self.assertIn("OC001, OC002, OC003", html)
 
+    def test_fila_contado_sin_oc_muestra_boton_asignar(self):
+        row = _row(True)
+        row["nvfac_conv"] = "1"
+        row["nvfac_esta"] = "E"
+        row["ordenes_compra"] = []
+        html = self._render_row(True, row=row)
+        self.assertIn("btn-control-purchase-order", html)
+        self.assertIn("Asignar orden de compra", html)
+
+    def test_fila_procesando_muestra_estado(self):
+        row = _row(True)
+        row["nvfac_esta"] = "V"
+        row["auto_approve_processing"] = True
+        html = self._render_row(True, row=row)
+        self.assertIn("Procesando", html)
+        self.assertNotIn("En aprobación", html)
+
     def test_fila_inline_mantiene_banco_y_productos(self):
         html = self._render_row(False)
         self.assertNotIn("detail-summary", html)

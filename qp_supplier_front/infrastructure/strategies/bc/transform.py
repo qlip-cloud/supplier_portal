@@ -7,6 +7,11 @@ Amount_LCY negativo) se persisten tal cual llegan.
 """
 
 
+def resolve_status(invoice):
+    remaining_amt_lcy = invoice.get("Remaining_Amt_LCY") or 0
+    return "Historico" if remaining_amt_lcy == 0 else "Abierto"
+
+
 def build_invoice_tuple(invoice, strategy_name, doc_id, now):
     lhi_iva = invoice.get("LHCIva") or 0
     lhi_rete_fuente = invoice.get("LHCReteFuente") or 0
@@ -16,16 +21,13 @@ def build_invoice_tuple(invoice, strategy_name, doc_id, now):
     currency = invoice.get("Currency_Code")
     if not currency:
         currency = "COP"
-    remaining_amt_lcy = invoice.get("Remaining_Amt_LCY") or 0
-
     tax = lhi_iva + lhi_rete_fuente + lhi_rete_iva + lhi_rete_ica
     total = amount_lcy - (lhi_rete_fuente + lhi_rete_iva + lhi_rete_ica)
-    status = "Historico" if remaining_amt_lcy == 0 else "Abierto"
 
     return (
         doc_id,
         invoice.get("Document_No"),
-        status,
+        resolve_status(invoice),
         invoice.get("Document_Date"),
         invoice.get("Posting_Date"),
         currency,
