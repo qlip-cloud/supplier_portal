@@ -36,12 +36,21 @@ def get_paginated(page, doctype, supplier_id, order_by, filters = {}):
     
     return frappe.get_list(doctype, filters = filters, fields = ["*"], start=start, page_length=PAGE_LENGTH, order_by = "{} desc".format(order_by))
 
-def get_paginated_filtered(page, doctype, order_by, filters=None, data=None):
+def get_paginated_filtered(page, doctype, order_by, filters=None, data=None,
+                           order_by_clause=None):
     """Lista paginada de documentos. Con data (facade) lee de ahi (en memoria si
-    simulacion), sin data usa frappe (real)."""
+    simulacion), sin data usa frappe (real).
+
+    order_by_clause permite pasar una clausula order_by ya validada (por
+    ejemplo la de services.table_sorting.resolve_order_by). Sin ella se
+    conserva el comportamiento historico: ``<order_by> desc, name desc``.
+    """
     filters = filters or {}
 
     start = page * PAGE_LENGTH
+    clause = order_by_clause
+    if clause is None:
+        clause = "{} desc, name desc".format(order_by)
 
     if data is not None:
         return data.get_list(
@@ -50,9 +59,9 @@ def get_paginated_filtered(page, doctype, order_by, filters=None, data=None):
             fields=["*"],
             start=start,
             page_length=PAGE_LENGTH,
-            order_by="{} desc, name desc".format(order_by),
+            order_by=clause,
         )
-    return frappe.get_list(doctype, filters=filters, fields=["*"], start=start, page_length=PAGE_LENGTH, order_by="{} desc, name desc".format(order_by))
+    return frappe.get_list(doctype, filters=filters, fields=["*"], start=start, page_length=PAGE_LENGTH, order_by=clause)
 
 
 def get_all_filtered(doctype, order_by, filters=None, data=None, fields=None,

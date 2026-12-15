@@ -31,6 +31,7 @@ from qp_supplier_front.resources.collection_accounts import runtime
 from qp_supplier_front.resources.response import handler as response
 from qp_supplier_front.services.flow_config import get_sync_backend
 from qp_supplier_front.services.pagination import get_paginated_filtered
+from qp_supplier_front.services.table_sorting import resolve_order_by
 
 NOTIFICATIONS = "qp_SP_PurchaseInvoiceNotification"
 
@@ -141,13 +142,15 @@ def update_confirmation(invoice_id, confirmation_id=None):
 
 
 @frappe.whitelist()
-def render_more(page, doctype, order_by, filters=None):
+def render_more(page, doctype, order_by, filters=None, sort_field=None, sort_dir=None):
     try:
         parsed_filters = json.loads(filters) if filters else {}
         data = runtime.resolve().get("data")
+        order_clause = resolve_order_by(doctype, sort_field, sort_dir)
 
         rows = get_paginated_filtered(
-            int(page), doctype, order_by, parsed_filters, data=data
+            int(page), doctype, order_by, parsed_filters, data=data,
+            order_by_clause=order_clause
         )
 
         base.attach_notification_info(rows, data=data)

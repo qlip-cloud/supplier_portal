@@ -22,9 +22,10 @@ from qp_supplier_front.uses_cases.documenteme.revert_reject import (
 from qp_supplier_front.uses_cases.documenteme.filter_sanitize import (
     normalize_filters,
 )
+from qp_supplier_front.services.table_sorting import resolve_order_by
 
 @frappe.whitelist()
-def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by, filters = {}):
+def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by, filters = {}, sort_field=None, sort_dir=None):
     try:
         
         msg = "Los datos han sido paginados correctamente"
@@ -41,7 +42,10 @@ def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by,
             base_filters = get_assigned_sync_lines_filters(
                 frappe.get_roles(), frappe.session.user, get_assigned_sync_line_names, base_filters
             )
-            pagination = get_paginated_filtered(int(page), doctype, order_by, base_filters)
+            order_clause = resolve_order_by(doctype, sort_field, sort_dir)
+            pagination = get_paginated_filtered(
+                int(page), doctype, order_by, base_filters,
+                order_by_clause=order_clause)
             can_super_approve = can_super_approve_current_user()
 
             for doc in pagination:
