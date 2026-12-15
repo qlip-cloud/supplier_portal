@@ -6,7 +6,9 @@ Mapeo puro de facturas documenteme a las filas del Excel exportado.
 
 Usa los mismos titulos y valores visibles en la vista
 (`templates/list/documenteme_sales_invoices/row.html`), mas la columna
-"Procesada en qlip" derivada de `arrived_final`.
+"Procesada en qlip": `arrived_final=1` significa que la factura llego final
+desde documenteme (procesada externamente) => "No"; `arrived_final=0` o vacio
+significa procesada en qlip => "Sí".
 """
 from datetime import datetime
 
@@ -124,7 +126,7 @@ def _row(document, factura_interna, orders_text, receipts_text, backend,
         _money(document.get("nvfac_viva")),
         _money(document.get("nvfac_totp")),
         estado_label(document, backend=backend, processing=processing),
-        "Sí" if arrived_final else "No",
+        "No" if arrived_final else "Sí",
     ]
 
 

@@ -84,7 +84,7 @@ class TestRowFromDetail(unittest.TestCase):
         self.assertEqual(row, [
             "9001", "Proveedor Uno", "FAC", "FAC-1", "CONF-1",
             "03-07-2026", "OC1, OC2", "REC1",
-            1000, 190, 1190, "Lista para Registro", "No",
+            1000, 190, 1190, "Lista para Registro", "Sí",
         ])
 
     def test_factura_interna_gp_prioriza_code(self):
@@ -111,8 +111,12 @@ class TestRowFromDetail(unittest.TestCase):
             row_from_detail(_detail(nvtip_docu="C"))[2], "NC")
         self.assertEqual(
             row_from_detail(_detail(nvtip_docu="D"))[2], "ND")
+        # arrived_final=1 => llego final (procesada externamente) => No.
         self.assertEqual(
-            row_from_detail(_detail(), arrived_final=1)[12], "Sí")
+            row_from_detail(_detail(), arrived_final=1)[12], "No")
+        # arrived_final=0/vacio => procesada en qlip => Si.
+        self.assertEqual(
+            row_from_detail(_detail(), arrived_final=0)[12], "Sí")
         self.assertEqual(
             row_from_detail(_detail(nvfac_fech=None))[5], "")
         self.assertEqual(
@@ -128,7 +132,7 @@ class TestRowFromArrivedFinal(unittest.TestCase):
         self.assertEqual(row, [
             "9001", "Proveedor Final", "FAC", "FAC-9", "",
             "04-07-2026", "OC1, OC2", "REC1, REC2",
-            2000, 380, 2380, "Aprobado", "Sí",
+            2000, 380, 2380, "Aprobado", "No",
         ])
 
     def test_estado_y_tipo(self):

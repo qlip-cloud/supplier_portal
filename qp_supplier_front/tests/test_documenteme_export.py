@@ -225,13 +225,13 @@ class TestArrivedFinalInclusion(Base):
         self.store.insert("qp_SP_DocumentDetail", _detail(
             "FAC-1", line="L1", state="V"))
         self.store.insert("qp_SP_DocumentSyncLine", _line(
-            "9001", "FAC-1", arrived_final=0, state="V"))
+            "9001", "FAC-1", arrived_final=0, state="V", name="L1"))
         self.store.insert("qp_SP_DocumentSyncLine", _line(
             "9001", "FAC-2", arrived_final=1, state="R"))
         self.store.insert("qp_SP_DocumentDetail", _detail(
             "FAC-3", line="L3", state="A"))
         self.store.insert("qp_SP_DocumentSyncLine", _line(
-            "9001", "FAC-3", arrived_final=1, state="A"))
+            "9001", "FAC-3", arrived_final=1, state="A", name="L3"))
         self.store.insert("qp_SP_DocumentSyncLine", _line(
             "9001", "FAC-4", arrived_final=0, state="A"))
 
@@ -244,11 +244,12 @@ class TestArrivedFinalInclusion(Base):
         rows = self.collect([ADMIN], include=True)
         by_invoice = dict((row[FACTURA], row) for row in rows)
         self.assertEqual(sorted(by_invoice), ["FAC-1", "FAC-2", "FAC-3"])
-        self.assertEqual(by_invoice["FAC-2"][QLIP], "Sí")
+        # arrived_final=1 => proceso externo => "No"; 0 => en qlip => "Sí".
+        self.assertEqual(by_invoice["FAC-2"][QLIP], "No")
         self.assertEqual(by_invoice["FAC-2"][INTERNA], "")
         self.assertEqual(by_invoice["FAC-2"][OC], "OC1")
         self.assertEqual(by_invoice["FAC-2"][RECEPCION], "REC1")
-        self.assertEqual(by_invoice["FAC-1"][QLIP], "No")
+        self.assertEqual(by_invoice["FAC-1"][QLIP], "Sí")
         self.assertEqual(by_invoice["FAC-3"][QLIP], "No")
 
     def test_filtros_aplican_a_arrived_final(self):
@@ -301,7 +302,7 @@ class TestDetailEnrichment(Base):
 
     def test_arrived_final_de_sync_line_ligada(self):
         row = self.collect([ADMIN])[0]
-        self.assertEqual(row[QLIP], "Sí")
+        self.assertEqual(row[QLIP], "No")
 
     def test_procesando_en_estado_v(self):
         self.processing = True
