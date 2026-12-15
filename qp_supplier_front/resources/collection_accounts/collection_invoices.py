@@ -31,8 +31,15 @@ from qp_supplier_front.resources.collection_accounts import runtime
 from qp_supplier_front.resources.response import handler as response
 from qp_supplier_front.services.flow_config import get_sync_backend
 from qp_supplier_front.services.pagination import get_paginated_filtered
+from qp_supplier_front.uses_cases.collection_invoices.filters import (
+    normalize_filters,
+)
 
 NOTIFICATIONS = "qp_SP_PurchaseInvoiceNotification"
+PURCHASE_INVOICE = "qp_SP_PurchaseInvoice"
+ALLOWED_ORDER_FIELDS = (
+    "registration_date", "nvfac_fech", "creation", "modified", "name",
+)
 
 
 def _has_permission():
@@ -140,30 +147,65 @@ def update_confirmation(invoice_id, confirmation_id=None):
         response(500, "Error al confirmar: {}".format(str(error)))
 
 
+def _resolve_order_by(order_by):
+    value = str(order_by or "").strip()
+    return value if value in ALLOWED_ORDER_FIELDS else "registration_date"
+
+
+def _parse_render_filters(filters):
+    if isinstance(filters, dict):
+        return filters
+    if not filters:
+        return {}
+    return json.loads(filters)
+
+
 @frappe.whitelist()
-def render_more(page, doctype, order_by, filters=None):
+def render_more(page, doctype, order_by, filters=None, supplier_id=None):
     try:
-        parsed_filters = json.loads(filters) if filters else {}
+        if doctype != PURCHASE_INVOICE:
+            response(400, "DocType no permitido")
+            return
+        order_by = _resolve_order_by(order_by)
+        raw_filters = _parse_render_filters(filters)
         data = runtime.resolve().get("data")
 
-        rows = get_paginated_filtered(
-            int(page), doctype, order_by, parsed_filters, data=data
+        parsed_filters = normalize_filters(
+            raw_filters,
+            supplier_ids_for_name=lambda term: base.resolve_supplier_ids_by_name(
+                term, data=data
+            ),
+            supplier_id=supplier_id,
         )
 
+        rows = get_paginated_filtered(
+            int(page), PURCHASE_INVOICE, order_by, parsed_filters, data=data
+        )
+
+        base.attach_supplier_info(rows, data=data)
         base.attach_notification_info(rows, data=data)
         base.attach_reception_info(rows, data=data)
         base.attach_assignment_info(rows, data=data)
         base.attach_document_info(rows, data=data)
         base.attach_comment_info(rows, data=data)
 
+        role_flags = base.role_context(
+            frappe.get_roles(),
+            frappe.session.user == "Administrator",
+        )
+
         template = frappe.render_template(
             "qp_supplier_front/templates/list/purchase_invoice_collection/list.html",
             {
                 "purchase_invoice_collection": rows,
                 "key": "purchase_invoice_collection",
-                "doctype": doctype,
+                "doctype": PURCHASE_INVOICE,
                 "is_documenteme_admin": _has_permission(),
                 "documenteme_backend": get_sync_backend(),
+                "can_reassign": role_flags["can_reassign"],
+                "can_assign_bc": role_flags["can_assign_bc"],
+                "can_see_all": role_flags["can_see_all"],
+                "is_administrator": role_flags["is_administrator"],
             },
         )
 

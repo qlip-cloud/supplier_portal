@@ -25,6 +25,11 @@ from qp_supplier_front.resources.collection_accounts._notifications import (
     resolve_open_notifications,
 )
 from qp_supplier_front.resources.response import handler as response
+from qp_supplier_front.services.documenteme_access import (
+    can_assign_bc_invoices,
+    can_reassign_documenteme,
+    can_see_all_documenteme,
+)
 from qp_supplier_front.services.role_resolver import has_allowed_role
 from qp_supplier_front.services.user_display import resolve_user_display_name
 from qp_supplier_front.uses_cases.collection_invoices import mapping
@@ -345,6 +350,163 @@ def _resolve_references(data):
     return RealReferenceSource()
 
 
+def role_context(user_roles, is_administrator=False):
+    """Flags de UI alineados con documenteme para botones/acciones."""
+    roles = list(user_roles or [])
+    return {
+        "is_administrator": bool(is_administrator),
+        "can_reassign": can_reassign_documenteme(roles),
+        "can_assign_bc": can_assign_bc_invoices(roles),
+        "can_see_all": can_see_all_documenteme(roles),
+    }
+
+
+def _all_rows(doctype, filters=None, fields=None, data=None):
+    try:
+        if data is not None:
+            return data.get_all(
+                doctype, filters=filters, fields=fields
+            ) or []
+        return frappe.get_all(
+            doctype, filters=filters, fields=fields
+        ) or []
+    except Exception:
+        return []
+
+
+def resolve_supplier_ids_by_name(term, data=None):
+    """Ids de proveedor cuyo nombre coincide (contiene) con term.
+
+    Consulta Supplier (nombre comercial), qp_SP_Supplier (tax_id/name) y la
+    cuenta de cobro (campo Data supplier con el nombre copiado). Devuelve
+    lista ordenada sin duplicados. En memoria trabaja sobre el facade.
+    """
+    text = str(term or "").strip()
+    if not text:
+        return []
+    pattern = "%{}%".format(text)
+    ids = set()
+
+    for row in _all_rows(
+        "Supplier",
+        filters={"supplier_name": ["like", pattern]},
+        fields=["name"],
+        data=data,
+    ):
+        if row.get("name"):
+            ids.add(row.get("name"))
+
+    for row in _all_rows(
+        "Supplier",
+        filters={"name": ["like", pattern]},
+        fields=["name"],
+        data=data,
+    ):
+        if row.get("name"):
+            ids.add(row.get("name"))
+
+    for row in _all_rows(
+        "Supplier",
+        filters={"tax_id": ["like", pattern]},
+        fields=["name"],
+        data=data,
+    ):
+        if row.get("name"):
+            ids.add(row.get("name"))
+
+    for row in _all_rows(
+        "qp_SP_Supplier",
+        filters={"tax_id": ["like", pattern]},
+        fields=["name"],
+        data=data,
+    ):
+        if row.get("name"):
+            ids.add(row.get("name"))
+
+    for row in _all_rows(
+        "qp_SP_Supplier",
+        filters={"name": ["like", pattern]},
+        fields=["name"],
+        data=data,
+    ):
+        if row.get("name"):
+            ids.add(row.get("name"))
+
+    for row in _all_rows(
+        COLLECTION_ACCOUNT,
+        filters={"supplier": ["like", pattern]},
+        fields=["supplier_id"],
+        data=data,
+    ):
+        if row.get("supplier_id"):
+            ids.add(row.get("supplier_id"))
+
+    return sorted(ids)
+
+
+def attach_supplier_info(rows, data=None):
+    """Adjunta el nombre visible del proveedor a cada fila.
+
+    - row["nvpro_nomb"] / row["supplier_name"]: nombre del proveedor.
+    Resuelve por Supplier.supplier_name (batch), con fallback a la cuenta de
+    cobro (campo Data supplier) y al id del proveedor.
+    """
+    names = [row.get("name") for row in (rows or []) if row.get("name")]
+    if not names:
+        return rows
+
+    supplier_ids = sorted({
+        row.get("supplier")
+        for row in (rows or [])
+        if row.get("supplier")
+    })
+    supplier_names = {}
+    if supplier_ids:
+        for supplier in _all_rows(
+            "Supplier",
+            filters={"name": ["in", supplier_ids]},
+            fields=["name", "supplier_name"],
+            data=data,
+        ):
+            supplier_name = (
+                supplier.get("supplier_name")
+                or supplier.get("name")
+                or ""
+            )
+            supplier_names[supplier.get("name")] = supplier_name
+
+    account_names = sorted({
+        row.get("collection_account")
+        for row in (rows or [])
+        if row.get("collection_account")
+    })
+    account_supplier = {}
+    if account_names:
+        for account in _all_rows(
+            COLLECTION_ACCOUNT,
+            filters={"name": ["in", account_names]},
+            fields=["name", "supplier"],
+            data=data,
+        ):
+            account_supplier[account.get("name")] = (
+                account.get("supplier") or ""
+            )
+
+    for row in (rows or []):
+        supplier = row.get("supplier") or ""
+        display = (
+            supplier_names.get(supplier)
+            or account_supplier.get(row.get("collection_account"))
+            or supplier
+            or row.get("nvpro_ndoc")
+            or ""
+        )
+        row["nvpro_nomb"] = display
+        row["supplier_name"] = display
+
+    return rows
+
+
 def attach_reception_info(rows, data=None):
     """Enriquece cada fila de qp_SP_PurchaseInvoice para la lista (formato
     documenteme).
@@ -352,8 +514,14 @@ def attach_reception_info(rows, data=None):
     - row["recepciones"]: recibos visibles de la OC (el banco de la factura)
       para la columna Recepcion.
     - row["productos_orden_compra"]: items de la OC (tabla 2 del detalle).
+    - row["ordenes_compra"]: lista de OC de la factura (una en collection).
+    - row["ordenes_compra_detalle"]: grupos por OC para el detalle.
+    - row["detail_lines"]: linea unica derivada del primer item de la OC y
+      el monto de la factura (collection no guarda lineas propias).
+    - row["allowance_charges"]: lista vacia (collection no registra cargos).
     - row["recepciones_detalle"]: banco visible de la OC agrupado por recibo
       (tabla 3 del detalle), con sus productos.
+    - row["recepciones_detalle_por_oc"]: banco agrupado por OC.
     - row["hide_unselected_recibos"]: True en estados definitivos (solo se
       muestran los reclamados por la factura).
 
@@ -373,11 +541,32 @@ def attach_reception_info(rows, data=None):
         definitive = row.get("qp_status") in DEFINITIVE_VIEW_STATES
 
         row["hide_unselected_recibos"] = definitive
-        row["productos_orden_compra"] = (
+        po_products = (
             build_po_products(refs.po_items(purchase_order))
             if purchase_order
             else []
         )
+        row["productos_orden_compra"] = po_products
+        row["ordenes_compra"] = (
+            [purchase_order] if purchase_order else []
+        )
+        row["ordenes_compra_detalle"] = (
+            [{"numero": purchase_order, "productos": po_products}]
+            if purchase_order else []
+        )
+        amount = float(row.get("subtotal") or row.get("total") or 0)
+        first_product = po_products[0] if po_products else {}
+        row["detail_lines"] = [{
+            "nvpro_codi": first_product.get("codigo") or "",
+            "nvuni_desc": first_product.get("udm") or "",
+            "nvdet_tcan": 1,
+            "nvdet_valo": amount,
+            "nvdet_vdes": 0,
+            "nvdet_stot": amount,
+            "precio_difiere": False,
+            "precio_grupo": None,
+        }] if first_product else []
+        row["allowance_charges"] = []
 
         bank = []
         if purchase_order and invoice_number:
@@ -418,6 +607,7 @@ def attach_reception_info(rows, data=None):
             {
                 "name": item.get("name"),
                 "etiqueta": labels.get(item.get("name")) or item.get("name"),
+                "oc": purchase_order,
                 "fecha": item.get("date"),
                 "monto": item.get("amount") or 0,
                 "claimed_by_me": item.get("claimed_by_me"),
@@ -426,6 +616,10 @@ def attach_reception_info(rows, data=None):
             }
             for item in bank
         ]
+        row["recepciones_detalle_por_oc"] = (
+            [{"numero": purchase_order, "recibos": row["recepciones_detalle"]}]
+            if purchase_order and row["recepciones_detalle"] else []
+        )
 
     return rows
 
