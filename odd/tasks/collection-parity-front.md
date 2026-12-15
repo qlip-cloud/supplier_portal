@@ -31,6 +31,7 @@ Rama: feat/collection-parity-front (base develop-documenteme). Estrategia de ent
 - `node --check qp_supplier_front/www/monitor/collection/index.js`: OK.
 - `python -m py_compile` de modulos tocados: OK.
 - Sin `bench migrate`: no se agregaron campos/doctypes; solo logica y plantillas. Requiere `bench build` por JS/CSS en el sitio.
+- RDD assess (`--base-ref develop-documenteme --committed-only --untracked-scope=exclude`, `documents/` preexistente excluido): `risk=medium`, `review_due=false` (`under_budget`).
 
 ## Log
 
