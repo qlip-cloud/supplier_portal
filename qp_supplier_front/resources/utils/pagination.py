@@ -19,6 +19,9 @@ from qp_supplier_front.services.flow_config import get_sync_backend
 from qp_supplier_front.uses_cases.documenteme.revert_reject import (
     can_revert_rejection,
 )
+from qp_supplier_front.uses_cases.documenteme.filter_sanitize import (
+    normalize_filters,
+)
 
 @frappe.whitelist()
 def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by, filters = {}):
@@ -26,7 +29,10 @@ def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by,
         
         msg = "Los datos han sido paginados correctamente"
         
-        parsed_filters = json.loads(filters) if filters else {}
+        if doctype == "qp_SP_DocumentDetail":
+            parsed_filters = normalize_filters(filters)
+        else:
+            parsed_filters = json.loads(filters) if filters else {}
         can_super_approve = False
         
         if doctype == "qp_SP_DocumentDetail":
@@ -125,6 +131,9 @@ def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by,
         
         response(200,  msg, template)
         
+    except ValueError as error:
+        response(400, str(error))
+
     except Exception as error:
         
         msg = f"Error al paginar {doctype} para {supplier_id}: {str(error)}"
