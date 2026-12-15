@@ -1144,6 +1144,72 @@ $(document).ready(function () {
     });
 
     // =====================================================================
+    // Observaciones en lote (misma observacion a las facturas seleccionadas)
+    // =====================================================================
+    var batchObservationDocNames = [];
+
+    function updateBatchObservationButton() {
+        var hasText = String($("#batch_observations_text").val() || "").trim() !== "";
+        $("#confirm-batch-observations").prop(
+            "disabled", !hasText || batchObservationDocNames.length === 0
+        );
+    }
+
+    $("#observations-document").on("click", function () {
+        var selected = $('tbody input[name="seleccion"]:checked');
+        if (selected.length === 0) {
+            frappe.msgprint("Seleccione al menos una factura");
+            return;
+        }
+        batchObservationDocNames = [];
+        selected.each(function () {
+            batchObservationDocNames.push($(this).val());
+        });
+        $("#batch_observations_text").val("");
+        $("#batch_observations_count").text(
+            batchObservationDocNames.length + " factura(s) seleccionada(s)"
+        );
+        $("#confirm-batch-observations").prop("disabled", true);
+        $("#batch_observations_modal").modal("show");
+    });
+
+    $("#batch_observations_text").on("input", function () {
+        updateBatchObservationButton();
+    });
+
+    $("#confirm-batch-observations").on("click", function () {
+        var comment = String($("#batch_observations_text").val() || "").trim();
+        if (!batchObservationDocNames.length || !comment) {
+            return;
+        }
+        $("#confirm-batch-observations").prop("disabled", true);
+
+        petition_get_data({
+            doc_names: JSON.stringify(batchObservationDocNames),
+            comment: comment
+        }, "qp_supplier_front.resources.documenteme.timeline.add_batch_comment", function (response) {
+            if (response.status === 200) {
+                $("#batch_observations_text").val("");
+                $("#batch_observations_modal").modal("hide");
+                frappe.msgprint(response.msg || "Observaciones agregadas correctamente");
+                if (typeof window.filter_init === "function") {
+                    window.filter_init();
+                }
+            } else {
+                updateBatchObservationButton();
+                frappe.msgprint(response.msg || "Error al agregar observaciones");
+            }
+        });
+    });
+
+    $("#batch_observations_modal").on("hidden.bs.modal", function () {
+        batchObservationDocNames = [];
+        $("#batch_observations_text").val("");
+        $("#batch_observations_count").text("");
+        $("#confirm-batch-observations").prop("disabled", true);
+    });
+
+    // =====================================================================
     // Notificaciones y alertas (modal del icono de alerta)
     // =====================================================================
     var NOTIF_STATUS_META = {
