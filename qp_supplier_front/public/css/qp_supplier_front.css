@@ -195,6 +195,37 @@ label {
     border: none;
 }
 
+.table-list>thead>tr>th.sortable {
+    cursor: pointer;
+    user-select: none;
+}
+
+.table-list>thead>tr>th.sortable:hover {
+    background-color: #c4c4c4;
+}
+
+.table-list>thead>tr>th.sortable:focus {
+    outline: 2px solid #004D90;
+    outline-offset: -2px;
+}
+
+.table-list>thead>tr>th.sortable::after {
+    content: "";
+    display: inline-block;
+    margin-left: 4px;
+    font-size: 10px;
+    line-height: 1;
+    vertical-align: middle;
+}
+
+.table-list>thead>tr>th.sort-asc::after {
+    content: "\25B2";
+}
+
+.table-list>thead>tr>th.sort-desc::after {
+    content: "\25BC";
+}
+
 .table-list>thead>tr>th:first-child {
     border-top-left-radius: 8px;
     border-bottom-left-radius: 8px;
