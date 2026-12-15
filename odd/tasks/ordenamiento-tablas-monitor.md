@@ -18,8 +18,8 @@ Delivery: work-unit commits en la feature branch. Tests: `/workspace/development
 ## Tasks
 
 - T1. Núcleo puro de ordenamiento + integración en paginación/endpoints + tests. Spec: S1-S5,S7. Route: inline. Status: done (commit `9f0697b`).
-- T2. Encabezados ordenables, estado JS en ambas vistas, reset en Actualizar, estilos + documentación de fases/hallazgos. Spec: S3-S4,S6. Route: inline. Status: done.
-- T3. Verificación, revisión de diff y commits. Spec: S1-S7. Route: inline. Status: in progress.
+- T2. Encabezados ordenables, estado JS en ambas vistas, reset en Actualizar, estilos + documentación de fases/hallazgos. Spec: S3-S4,S6. Route: inline. Status: done (commit `a7120ea`).
+- T3. Verificación, revisión de diff y commits. Spec: S1-S7. Route: inline. Status: done.
 
 ## Log
 
@@ -30,3 +30,4 @@ Delivery: work-unit commits en la feature branch. Tests: `/workspace/development
 - L5 (exploracion): la rama local `develop` (`4b3fadd`) no contiene `qp_supplier_front/www/monitor/documenteme` ni `collection`; esas vistas viven en `develop-documenteme` (276 commits adelante). La rama nueva se crea desde `develop-documenteme` (`1e3df7b`). El worktree con cambios previos sin commitear queda intacto en el checkout original.
 - L6 (decision de fases): fase 1 implementada solo con campos directos; los derivados quedan para fase 2 documentados en `docs/ORDENAMIENTO-TABLAS-MONITOR.md` con hallazgos: Factura Interna de Documenteme sale de `qp_SP_PurchaseInvoiceBC`; Recepcion se calcula desde recibos por OC (multivalor); OC de Documenteme muestra lista validada distinta de `nvfac_orde`; Fecha de Collection usa `nvfac_fech or registration_date`; Estado/Tipo Doc ordenan por codigo; indices insuficientes para filesort en volumen alto; `MemoryStore` convierte strings numericos a numero y puede diferir del orden lexicografico de MySQL en NIT de distinta longitud/vacios. Los campos derivados se implementarian desnormalizando en el doctype principal (campos + migracion + backfill).
 - L7 (verificacion T1): `pytest test_table_sorting.py test_pagination_sorting.py test_pagination_super_approve.py test_sim_view_in_memory.py` -> 22 passed. Regresion: `pytest test_collection_invoices_mapping.py test_simulation_store.py test_collection_scenario_in_memory.py test_documenteme_runtime.py` -> 62 passed.
+- L8 (verificacion T2/T3): `node --check` OK en `public/js/qp_supplier_front.js`, `monitor/documenteme/index.js` y `monitor/collection/index.js`; `git diff --check` sin errores. Commits: `9f0697b` (backend+tests), `a7120ea` (frontend+docs+ficha). No requiere migracion; no se tocaron datos ni doctypes.
