@@ -58,14 +58,22 @@ $(document).ready(function () {
         }, 400);
     });
 
+    var requestSeq = 0;
+
     function reload() {
         var $accordion = $("#accordion");
+        var requestId = ++requestSeq;
         petition_get_data({
             page: 0,
             doctype: $accordion.data("doctype"),
             order_by: $accordion.data("order_by"),
+            sort_field: $accordion.attr("data-sort-field") || "",
+            sort_dir: $accordion.attr("data-sort-dir") || "",
             filters: JSON.stringify(fmtFilters())
         }, "qp_supplier_front.resources.collection_accounts.collection_invoices.render_more", function (response) {
+            if (requestId !== requestSeq) {
+                return;
+            }
             if (!response || response.status !== 200) {
                 frappe.msgprint(response && response.msg ? response.msg : "Error al cargar facturas");
                 return;
@@ -75,6 +83,10 @@ $(document).ready(function () {
         });
     }
 
+    var sortController = window.initListSorting ? window.initListSorting($("#accordion"), function () {
+        reload();
+    }) : null;
+
     var debounceTimer = null;
     $(".ci-filter").on("input change", function () {
         clearTimeout(debounceTimer);
@@ -82,6 +94,9 @@ $(document).ready(function () {
     });
 
     $("#refresh_filter_list").on("click", function () {
+        if (sortController) {
+            sortController.reset();
+        }
         reload();
     });
 
