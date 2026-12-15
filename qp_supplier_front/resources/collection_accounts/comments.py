@@ -10,14 +10,11 @@ no-leidos).
 Endpoints:
   - get_conversation(doc_name) -> {comments, unread_count, has_unread}
   - add_comment(doc_name, comment) -> lista actualizada de comentarios
-  - add_batch_comment(doc_names, comment) -> misma observacion a varias facturas
   - mark_conversation_read(doc_name) -> {unread_count, has_unread}
 
 Dual real/memoria via runtime.resolve().get("data"): con facade (data) se lee y
 escribe en el MemoryStore de la sesion (MemDoc), sin data se usa frappe.
 """
-
-import json
 
 import frappe
 
@@ -32,43 +29,6 @@ COMMENT_READ_DOCTYPE = "qp_SP_PurchaseInvoiceCommentRead"
 def _now_str():
     from datetime import datetime
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-
-def _parse_doc_names(doc_names):
-    """Normaliza el lote de nombres (lista o JSON) sin duplicados."""
-    if isinstance(doc_names, (list, tuple)):
-        raw_names = list(doc_names)
-    else:
-        try:
-            raw_names = json.loads(doc_names) if doc_names else []
-        except (TypeError, ValueError):
-            raw_names = []
-    if not isinstance(raw_names, list):
-        return []
-    names = []
-    for value in raw_names:
-        name = str(value or "").strip()
-        if name and name not in names:
-            names.append(name)
-    return names
-
-
-def _existing_doc_names(data, doc_names):
-    """Facturas del lote que existen en qp_SP_PurchaseInvoice."""
-    if data is not None:
-        rows = data.get_all(
-            PURCHASE_INVOICE,
-            filters={"name": ["in", doc_names]},
-            fields=["name"],
-        )
-    else:
-        rows = frappe.get_all(
-            PURCHASE_INVOICE,
-            filters={"name": ["in", doc_names]},
-            fields=["name"],
-        )
-    found = set(row.get("name") for row in (rows or []))
-    return [name for name in doc_names if name in found]
 
 
 def _current_user(data):
@@ -296,52 +256,6 @@ def add_comment(doc_name, comment):
     except Exception as error:
         frappe.db.rollback()
         response(500, "Error al agregar comentario: {}".format(str(error)))
-
-
-@frappe.whitelist()
-def add_batch_comment(doc_names, comment):
-    """Agrega la misma observacion a varias facturas de collection."""
-    try:
-        names = _parse_doc_names(doc_names)
-        if not names:
-            response(400, "Seleccione al menos una factura")
-            return
-        comment = str(comment or "").strip()
-        if not comment:
-            response(400, "El comentario no puede estar vac\u00edo")
-            return
-
-        data = runtime.resolve().get("data")
-        existing = _existing_doc_names(data, names)
-        if len(existing) != len(names):
-            response(400, "Una o m\u00e1s facturas seleccionadas no existen")
-            return
-
-        now = _now_str()
-        entry_by = _own_name(data, _current_user(data))
-        row = {
-            "message": comment,
-            "entry_by": entry_by,
-            "entry_date": now,
-        }
-
-        if data is not None:
-            for name in names:
-                data.insert_child(COMMENT_DOCTYPE, name, row)
-            data.commit()
-        else:
-            for name in names:
-                _insert_comment_row(name, row)
-            frappe.db.commit()
-
-        response(
-            200,
-            "Observaciones agregadas correctamente",
-            data={"updated": names, "count": len(names)},
-        )
-    except Exception as error:
-        frappe.db.rollback()
-        response(500, "Error al agregar observaciones: {}".format(str(error)))
 
 
 @frappe.whitelist()

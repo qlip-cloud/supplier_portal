@@ -7,8 +7,6 @@ Servicios entrantes del timeline de facturas documenteme:
     comentarios y eventos documenteme) de una factura, de la mas reciente a la
     mas antigua.
   - add_comment(doc_name, comment): agrega un comentario a una factura.
-  - add_batch_comment(doc_names, comment): agrega la misma observacion a
-    varias facturas en una sola transaccion.
   - on_document_before_save(doc, method): hook before_save de
     qp_SP_DocumentDetail que registra la creacion del documento y los cambios
     de estado que se persisten via doc.save() (modo real).
@@ -17,8 +15,6 @@ La persistencia va por el adaptador de timeline (real o in-memory segun el
 flag de simulacion). El hook usa SIEMPRE el adaptador real porque solo se
 dispara ante saves reales de Frappe.
 """
-
-import json
 
 import frappe
 
@@ -108,43 +104,6 @@ def _clean_attachment(value):
     return str(value or "").strip()
 
 
-def _parse_doc_names(doc_names):
-    """Normaliza el lote de nombres (lista o JSON) sin duplicados."""
-    if isinstance(doc_names, (list, tuple)):
-        raw_names = list(doc_names)
-    else:
-        try:
-            raw_names = json.loads(doc_names) if doc_names else []
-        except (TypeError, ValueError):
-            raw_names = []
-    if not isinstance(raw_names, list):
-        return []
-    names = []
-    for value in raw_names:
-        name = str(value or "").strip()
-        if name and name not in names:
-            names.append(name)
-    return names
-
-
-def _accessible_doc_names(data, doc_names):
-    """Facturas del lote que existen y son visibles para el usuario."""
-    from qp_supplier_front.services.documenteme_access import (
-        get_assigned_sync_line_names,
-        get_assigned_sync_lines_filters,
-    )
-
-    filters = get_assigned_sync_lines_filters(
-        frappe.get_roles(),
-        frappe.session.user,
-        lambda user: get_assigned_sync_line_names(user, data=data),
-        {"name": ["in", doc_names]},
-    )
-    rows = _read(data, DOCUMENT_DETAIL, filters, ["name"])
-    found = set(row.get("name") for row in (rows or []))
-    return [name for name in doc_names if name in found]
-
-
 @frappe.whitelist()
 def add_comment(doc_name, comment, send_to_bc=None, attachment_file_id=None,
                 attachment_file_url=None, attachment_file_name=None):
@@ -181,44 +140,6 @@ def add_comment(doc_name, comment, send_to_bc=None, attachment_file_id=None,
     except Exception as error:
         frappe.db.rollback()
         response(500, "Error al agregar comentario: {}".format(str(error)))
-
-
-@frappe.whitelist()
-def add_batch_comment(doc_names, comment):
-    """Agrega la misma observacion a varias facturas en una sola transaccion."""
-    try:
-        names = _parse_doc_names(doc_names)
-        if not names:
-            response(400, "Seleccione al menos una factura")
-            return
-        comment = str(comment or "").strip()
-        if not comment:
-            response(400, "El comentario no puede estar vac\u00edo")
-            return
-        data = runtime.resolve().get("data")
-        accessible = _accessible_doc_names(data, names)
-        if len(accessible) != len(names):
-            response(
-                403,
-                "No tiene acceso a una o m\u00e1s facturas seleccionadas",
-            )
-            return
-        adapter = _timeline(data)
-        now = _now_str()
-        for name in names:
-            adapter.add_comment(name, comment, now=now)
-        if data is not None:
-            data.commit()
-        else:
-            frappe.db.commit()
-        response(
-            200,
-            "Observaciones agregadas correctamente",
-            data={"updated": names, "count": len(names)},
-        )
-    except Exception as error:
-        frappe.db.rollback()
-        response(500, "Error al agregar observaciones: {}".format(str(error)))
 
 
 def on_document_before_save(doc, method):
