@@ -397,6 +397,34 @@ $(document).ready(function () {
         });
     });
 
+    var URL_EXPORT_EXCEL = "/api/method/qp_supplier_front.resources.documenteme.export.export_excel";
+
+    function exportInvoicesToExcel(includeArrivedFinal) {
+        var filters = typeof getValidInputs === "function" ? getValidInputs() : {};
+        var url = URL_EXPORT_EXCEL +
+            "?filters=" + encodeURIComponent(JSON.stringify(filters)) +
+            "&include_arrived_final=" + (includeArrivedFinal ? "1" : "0") +
+            "&nocache=" + new Date().getTime();
+        window.open(url, "_blank");
+    }
+
+    $("#export-document-excel").on("click", function () {
+        var canSeeAll = String($(this).attr("data-can-see-all")) === "1";
+        if (!canSeeAll) {
+            exportInvoicesToExcel(false);
+            return;
+        }
+        frappe.confirm(
+            "\u00bfDesea incluir en el Excel las facturas que llegaron finales y no aparecen en la lista (Procesada en qlip)?<br><br>Si responde No, se exportar\u00e1n solamente las facturas visibles.",
+            function () {
+                exportInvoicesToExcel(true);
+            },
+            function () {
+                exportInvoicesToExcel(false);
+            }
+        );
+    });
+
     $("#reject-document").on("click", function () {
         var docNames = collectSelectedDocNames();
         if (docNames.length === 0) {
