@@ -2917,6 +2917,16 @@ $(document).ready(function () {
             .removeClass(PRICE_MISMATCH_HIGHLIGHT);
     });
 
+    // Ordenamiento de la tabla (el cambio reinicia la paginacion conservando
+    // los filtros activos).
+    if (window.initListSorting) {
+        window.initListSorting($("#accordion"), function () {
+            if (window.filter_init) {
+                window.filter_init();
+            }
+        });
+    }
+
     // Render inicial + re-render tras scroll infinito / filtros.
     initReceiptBanks();
     updateBatchActionState();
