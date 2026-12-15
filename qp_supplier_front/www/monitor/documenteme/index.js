@@ -414,15 +414,17 @@ $(document).ready(function () {
             exportInvoicesToExcel(false);
             return;
         }
-        frappe.confirm(
-            "\u00bfDesea incluir en el Excel las facturas que llegaron finales y no aparecen en la lista (Procesada en qlip)?<br><br>Si responde No, se exportar\u00e1n solamente las facturas visibles.",
-            function () {
-                exportInvoicesToExcel(true);
-            },
-            function () {
-                exportInvoicesToExcel(false);
-            }
-        );
+        $("#export_excel_confirm_modal").modal("show");
+    });
+
+    $("#export_excel_yes").on("click", function () {
+        $("#export_excel_confirm_modal").modal("hide");
+        exportInvoicesToExcel(true);
+    });
+
+    $("#export_excel_no").on("click", function () {
+        $("#export_excel_confirm_modal").modal("hide");
+        exportInvoicesToExcel(false);
     });
 
     $("#reject-document").on("click", function () {
