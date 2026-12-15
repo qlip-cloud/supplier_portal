@@ -134,6 +134,11 @@ def seed_collection_scenario(store):
     - PO-CA-0003 SIN recibos -> CA-SIM-0003 -> factura E asignada (sin banco).
     """
     seed_supplier(store, SIM_NIT)
+    _insert_if_missing(store, "Supplier", {
+        "name": SIM_NIT,
+        "tax_id": SIM_NIT,
+        "supplier_name": "Proveedor Simulación",
+    })
     seed_sede(store, "HQ01")
     seed_reject_rule(store, "RULE-NO-RECEIPT", "no_receipt",
                      motive="Rechazo: sin recibo de compra")
