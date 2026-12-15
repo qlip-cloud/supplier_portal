@@ -428,20 +428,20 @@ function getValidInputs() {
     let $start_date = $("#start_date")
     let $end_date = $("#end_date")
     let date_key = $start_date.data("date_key")
-    
-    if ($start_date.val() && $end_date.val()) {
-        if ($start_date.val().trim() && $end_date.val().trim()) {
-            inputs[date_key] = ["between", [$start_date.val(), $end_date.val()]]
-        } else {
+    let start_date = $start_date.val() ? $start_date.val().trim() : ""
+    let end_date = $end_date.val() ? $end_date.val().trim() : ""
 
-            if ($start_date.val().trim()) {
-                inputs[date_key] = [">=", $start_date.val()]
+    if (date_key) {
+        if (start_date && end_date) {
+            if (start_date <= end_date) {
+                inputs[date_key] = ["between", [start_date, end_date]]
             }
-
-            if ($end_date.val().trim()) {
-
-                inputs[date_key] = ["<=", $end_date.val()]
-            }
+        } else if (start_date) {
+            inputs[date_key] = [">=", start_date]
+        } else if (end_date) {
+            // between [end, end]: Frappe suma un dia al limite superior en
+            // campos Datetime, por lo que incluye todo el dia final.
+            inputs[date_key] = ["between", [end_date, end_date]]
         }
     }
 
