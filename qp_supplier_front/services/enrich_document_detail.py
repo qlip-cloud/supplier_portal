@@ -546,6 +546,27 @@ def _receipts_by_order(refs, orders, qp_invoice=None):
     return receipts
 
 
+def resolve_valid_orders(document, data=None, references=None):
+    """OC validas (existen y pertenecen al proveedor) para un documento."""
+    refs = _resolve_references(data, references)
+    return _valid_orders(
+        refs, document, document.get("nvfac_orde") or "")
+
+
+def resolve_receipt_names(document, orders=None, data=None, references=None):
+    """Nombres de recibos asignados a la factura, como los muestra la vista."""
+    refs = _resolve_references(data, references)
+    if orders is None:
+        orders = _valid_orders(
+            refs, document, document.get("nvfac_orde") or "")
+    receipts = _receipts_by_order(
+        refs, orders, qp_invoice=document.get("nvfac_nume"))
+    return [
+        receipt.get("supplier_delivery_note") or receipt.get("name")
+        for receipt in receipts
+    ]
+
+
 def _product_consumptions(document, data):
     """Consumos activos de la factura cuando el banco es por producto.
 

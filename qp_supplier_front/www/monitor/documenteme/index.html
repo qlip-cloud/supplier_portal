@@ -103,6 +103,9 @@
                             title="Aprobar">Aprobar</button>
                         <button type="button" class="btn btn-primary btn-sm rounded" id="observations-document"
                             title="Observaciones">Observaciones</button>
+                        <button type="button" class="btn btn-primary btn-sm rounded" id="export-document-excel"
+                            data-can-see-all="{{ 1 if can_see_all else 0 }}"
+                            title="Exportar facturas a Excel">Exportar Excel</button>
                         <button type="button" class="btn btn-primary btn-sm rounded" id="refresh_filter_list"
                             data-is-administrator="{{ 1 if is_administrator else 0 }}"
                             title="Actualizar">Actualizar</button>
@@ -161,6 +164,7 @@
 {% include "qp_supplier_front/templates/modal/assign.html" %}
 {% include "qp_supplier_front/templates/modal/timeline.html" %}
 {% include "qp_supplier_front/templates/modal/batch_observations.html" %}
+{% include "qp_supplier_front/templates/modal/export_excel_confirm.html" %}
 {% include "qp_supplier_front/templates/modal/notifications.html" %}
 {% include "qp_supplier_front/templates/modal/reference_nc.html" %}
 {% include "qp_supplier_front/templates/modal/reference_po.html" %}

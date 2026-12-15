@@ -432,6 +432,36 @@ $(document).ready(function () {
         });
     });
 
+    var URL_EXPORT_EXCEL = "/api/method/qp_supplier_front.resources.documenteme.export.export_excel";
+
+    function exportInvoicesToExcel(includeArrivedFinal) {
+        var filters = typeof getValidInputs === "function" ? getValidInputs() : {};
+        var url = URL_EXPORT_EXCEL +
+            "?filters=" + encodeURIComponent(JSON.stringify(filters)) +
+            "&include_arrived_final=" + (includeArrivedFinal ? "1" : "0") +
+            "&nocache=" + new Date().getTime();
+        window.open(url, "_blank");
+    }
+
+    $("#export-document-excel").on("click", function () {
+        var canSeeAll = String($(this).attr("data-can-see-all")) === "1";
+        if (!canSeeAll) {
+            exportInvoicesToExcel(false);
+            return;
+        }
+        $("#export_excel_confirm_modal").modal("show");
+    });
+
+    $("#export_excel_yes").on("click", function () {
+        $("#export_excel_confirm_modal").modal("hide");
+        exportInvoicesToExcel(true);
+    });
+
+    $("#export_excel_no").on("click", function () {
+        $("#export_excel_confirm_modal").modal("hide");
+        exportInvoicesToExcel(false);
+    });
+
     $("#reject-document").on("click", function () {
         var docNames = collectSelectedDocNames();
         if (docNames.length === 0) {

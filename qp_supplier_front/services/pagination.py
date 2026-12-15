@@ -53,3 +53,34 @@ def get_paginated_filtered(page, doctype, order_by, filters=None, data=None):
             order_by="{} desc, name desc".format(order_by),
         )
     return frappe.get_list(doctype, filters=filters, fields=["*"], start=start, page_length=PAGE_LENGTH, order_by="{} desc, name desc".format(order_by))
+
+
+def get_all_filtered(doctype, order_by, filters=None, data=None, fields=None,
+                     batch_size=500):
+    """Todas las filas que cumplen los filtros (sin pagina), en lotes.
+
+    Mismo contrato que get_paginated_filtered: con data (facade) lee de ahi
+    (memoria si simulacion); sin data usa frappe.
+    """
+    filters = filters or {}
+    fields = fields or ["*"]
+    order = "{} desc, name desc".format(order_by)
+    rows = []
+    start = 0
+    while True:
+        if data is not None:
+            batch = data.get_list(
+                doctype, filters=filters, fields=fields, start=start,
+                page_length=batch_size, order_by=order,
+            )
+        else:
+            batch = frappe.get_list(
+                doctype, filters=filters, fields=fields, start=start,
+                page_length=batch_size, order_by=order,
+            )
+        batch = batch or []
+        rows.extend(batch)
+        if len(batch) < batch_size:
+            break
+        start += batch_size
+    return rows
