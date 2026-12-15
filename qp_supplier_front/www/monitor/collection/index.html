@@ -20,47 +20,79 @@
         {% endif %}
 
         <div class="row row-line">
-            <div class="col-lg-2">
-                <input type="text" autocomplete="off"
-                    class="input-with-feedback form-control floating-input bold ci-filter" maxlength="140"
-                    data-fieldtype="Data" data-doctype="qp_SP_PurchaseInvoice" id="nvpro_ndoc" placeholder="NIT">
-            </div>
-            <div class="col-lg-2">
-                <input type="text" autocomplete="off"
-                    class="input-with-feedback form-control floating-input bold ci-filter" maxlength="140"
-                    data-fieldtype="Data" data-doctype="qp_SP_PurchaseInvoice" id="nvfac_nume" placeholder="Factura">
-            </div>
-            <div class="col-lg-2">
-                <input type="date" autocomplete="off" class="input-with-feedback form-control bold ci-filter date"
-                    id="start_date" data-placeholder="Fecha inicio" data-date_key="{{ date_key }}">
-            </div>
-            <div class="col-lg-2">
-                <input type="date" autocomplete="off" class="input-with-feedback form-control bold ci-filter date"
-                    id="end_date" data-placeholder="Fecha fin" data-date_key="{{ date_key }}">
-            </div>
-            <div class="col-lg-1">
-                <select class="form-control ci-filter" name="status" id="qp_status" data-label="Estado"
-                    data-fieldtype="Select">
-                    <option value="0" selected="selected" class="custom-option">Estado</option>
-                    <option value="A">Aprobado</option>
-                    <option value="E">En Validación</option>
-                    <option value="V">Lista para Registro</option>
-                    <option value="R">Rechazada</option>
-                    <option value="BCC">Creada en BC</option>
-                    <option value="PA">En proceso de aprobación</option>
-                </select>
-            </div>
-            <div class="col-lg-3 text-right">
-                <button type="button" class="btn btn-primary btn-sm rounded" id="observations-document" title="Observaciones">Observaciones</button>
-                <button type="button" class="btn btn-danger btn-sm rounded" id="reject-document" title="Rechazar">
-                    <span class="material-symbols-outlined">block</span>
-                </button>
-                <button type="button" class="btn btn-success btn-sm rounded" id="approve-document" title="Aprobar">
-                    <span class="material-symbols-outlined">check_circle</span>
-                </button>
-                <button type="button" class="btn btn-primary btn-sm rounded" id="refresh_filter_list" title="Actualizar">
-                    <span class="material-symbols-outlined">refresh</span>
-                </button>
+            <div class="col-12">
+                <div class="dm-toolbar">
+                    <div class="dm-toolbar-filters">
+                        <div class="dm-filter">
+                            <input type="text" autocomplete="off"
+                                class="input-with-feedback form-control floating-input bold ci-filter" maxlength="140"
+                                data-fieldtype="Data" data-doctype="qp_SP_PurchaseInvoice" id="nvpro_ndoc" placeholder="NIT">
+                        </div>
+                        <div class="dm-filter">
+                            <input type="text" autocomplete="off"
+                                class="input-with-feedback form-control floating-input bold ci-filter filter-contains"
+                                maxlength="140" data-fieldtype="Data" data-doctype="qp_SP_PurchaseInvoice" id="nvpro_nomb"
+                                placeholder="Nombre del proveedor">
+                        </div>
+                        <div class="dm-filter">
+                            <input type="text" autocomplete="off"
+                                class="input-with-feedback form-control floating-input bold ci-filter" maxlength="140"
+                                data-fieldtype="Data" data-doctype="qp_SP_PurchaseInvoice" id="nvfac_nume" placeholder="Factura">
+                        </div>
+                        <div class="dm-filter dm-filter-status">
+                            <select class="form-control ci-filter" name="document_type" id="nvtip_docu"
+                                data-label="Tipo de documento" data-fieldtype="Select">
+                                <option value="0" selected="selected" class="custom-option">Tipo de documento</option>
+                                <option value="F">Factura</option>
+                                <option value="C">Nota Crédito</option>
+                                <option value="D">Nota Débito</option>
+                            </select>
+                        </div>
+                        <div class="dm-filter dm-filter-date">
+                            <input type="date" autocomplete="off"
+                                class="input-with-feedback form-control bold ci-filter date" id="start_date"
+                                data-placeholder="Fecha inicio" data-date_key="{{ date_key }}">
+                        </div>
+                        <div class="dm-filter dm-filter-date">
+                            <input type="date" autocomplete="off"
+                                class="input-with-feedback form-control bold ci-filter date" id="end_date"
+                                data-placeholder="Fecha fin" data-date_key="{{ date_key }}">
+                        </div>
+                        <div class="dm-filter dm-filter-status">
+                            <select class="form-control ci-filter" name="status" id="qp_status" data-label="Estado"
+                                data-fieldtype="Select">
+                                <option value="0" selected="selected" class="custom-option">Estado</option>
+                                <option value="A">Aprobado</option>
+                                <option value="E">En Validación</option>
+                                <option value="V">Lista para Registro</option>
+                                <option value="R">Rechazada</option>
+                                <option value="BCC">Creada en BC</option>
+                                <option value="PA">En proceso de aprobación</option>
+                                <option value="PR">En proceso de rechazo</option>
+                                <option value="PSA">Por Autorización</option>
+                                <option value="SR">Sin referencia</option>
+                                <option value="SO">Sin OC</option>
+                                <option value="FE">Cerrada</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="dm-toolbar-actions">
+                        {% if can_reassign %}
+                        <button type="button" class="btn btn-primary btn-sm rounded" id="assign-document"
+                            title="Asignar">Asignar</button>
+                        {% endif %}
+                        <button type="button" class="btn btn-primary btn-sm rounded" id="observations-document"
+                            title="Observaciones">Observaciones</button>
+                        <button type="button" class="btn btn-danger btn-sm rounded" id="reject-document"
+                            title="Rechazar">Rechazar</button>
+                        <button type="button" class="btn btn-success btn-sm rounded" id="approve-document"
+                            data-can-see-all="{{ 1 if can_see_all else 0 }}"
+                            title="Aprobar">Aprobar</button>
+                        <button type="button" class="btn btn-primary btn-sm rounded" id="refresh_filter_list"
+                            data-is-administrator="{{ 1 if is_administrator else 0 }}"
+                            title="Actualizar">Actualizar</button>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -71,6 +103,8 @@
                         <th class="text-center" style="width:40px"></th>
                         <th class="text-center sortable" data-sort-field="nvpro_ndoc" aria-sort="none" tabindex="0" role="button">NIT</th>
                         <th class="text-center sortable" data-sort-field="supplier" aria-sort="none" tabindex="0" role="button">Proveedor</th>
+                        <th class="text-center">Tipo Doc.</th>
+                        <th class="text-center sortable" data-sort-field="nvfac_nume" aria-sort="none" tabindex="0" role="button">Factura Proveedor</th>
                         <th class="text-center sortable" data-sort-field="invoice_id" aria-sort="none" tabindex="0" role="button">Factura Interna</th>
                         <th class="text-center sortable" data-sort-field="nvfac_fech" aria-sort="none" tabindex="0" role="button">Fecha</th>
                         <th class="text-center sortable" data-sort-field="purchase_order_id" aria-sort="none" tabindex="0" role="button">Orden de compra</th>
@@ -79,7 +113,7 @@
                         <th class="text-center sortable" data-sort-field="tax" aria-sort="none" tabindex="0" role="button">IVA</th>
                         <th class="text-center sortable" data-sort-field="total" aria-sort="none" tabindex="0" role="button">Total</th>
                         <th class="text-center sortable" data-sort-field="qp_status" aria-sort="none" tabindex="0" role="button">Estado</th>
-                        <th class="text-center"></th>
+                        <th class="text-right"></th>
                     </tr>
                 </thead>
                 <tbody id="accordion" data-key="{{ key }}" data-doctype="{{ doctype }}" data-doctype_detail="{{ doctype }}"
