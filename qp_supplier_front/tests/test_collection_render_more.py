@@ -97,7 +97,7 @@ class TestCollectionRenderMore(unittest.TestCase):
             page=0,
             doctype="qp_SP_PurchaseInvoice",
             order_by="registration_date",
-            filters=json.dumps({"nvtip_docu": "C"}),
+            filters=json.dumps({"nvtip_docu": ["like", "C%"]}),
         )
         context = self.fake_frappe.render_template.call_args[0][1]
         self.assertEqual(context["purchase_invoice_collection"], [])
@@ -111,7 +111,7 @@ class TestCollectionRenderMore(unittest.TestCase):
             page=0,
             doctype="qp_SP_PurchaseInvoice",
             order_by="password desc",
-            filters=json.dumps({"nvfac_esta": "V"}),
+            filters=json.dumps({"nvfac_esta": ["like", "V%"]}),
         )
         call = self.catcher.calls[-1]
         self.assertEqual(call["status"], 200)
@@ -121,6 +121,20 @@ class TestCollectionRenderMore(unittest.TestCase):
         for row in rows:
             self.assertEqual(row.get("qp_status"), "V")
         self.assertTrue(rows)
+
+    def test_json_invalido_responde_400(self):
+        from qp_supplier_front.resources.collection_accounts import (
+            collection_invoices as module,
+        )
+        self._call(
+            module,
+            page=0,
+            doctype="qp_SP_PurchaseInvoice",
+            order_by="registration_date",
+            filters="{bad json",
+        )
+        self.assertEqual(self.catcher.calls[-1]["status"], 400)
+        self.assertEqual(self.catcher.calls[-1]["msg"], "Filtros invalidos")
 
 
 if __name__ == "__main__":
