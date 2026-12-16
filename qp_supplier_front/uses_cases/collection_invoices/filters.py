@@ -150,15 +150,12 @@ def _tipo_documento_value(condition):
     return term
 
 
-def normalize_filters(raw_filters=None, supplier_ids_for_name=None,
-                      supplier_id=None):
+def normalize_filters(raw_filters=None, supplier_ids_for_name=None):
     """Parsea, sanea y traduce los filtros para qp_SP_PurchaseInvoice.
 
     supplier_ids_for_name: callable(term) -> lista de ids de proveedor que
     coinciden con el nombre. Si no se provee, el filtro nvpro_nomb no puede
     resolver ningun proveedor (devuelve lista vacia).
-    supplier_id: id de proveedor de la pagina (scope), si existe fuerza
-    nvpro_ndoc a ese valor.
     """
     raw = parse_filter_json(raw_filters)
     clean = sanitize_filters(raw)
@@ -189,9 +186,6 @@ def normalize_filters(raw_filters=None, supplier_ids_for_name=None,
         if not ids:
             return _impossible(result)
         result["supplier"] = ["in", sorted(set(ids))]
-
-    if supplier_id:
-        result["nvpro_ndoc"] = supplier_id
 
     result["qp_sync_flow"] = COLLECTION_SYNC_FLOW
     return result

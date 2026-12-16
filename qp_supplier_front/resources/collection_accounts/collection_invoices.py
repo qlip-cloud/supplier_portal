@@ -153,8 +153,8 @@ def _resolve_order_by(order_by):
 
 
 @frappe.whitelist()
-def render_more(page, doctype, order_by, filters=None, supplier_id=None,
-                sort_field=None, sort_dir=None):
+def render_more(page, doctype, order_by, filters=None, sort_field=None,
+                sort_dir=None):
     try:
         if doctype != PURCHASE_INVOICE:
             response(400, "DocType no permitido")
@@ -169,7 +169,6 @@ def render_more(page, doctype, order_by, filters=None, supplier_id=None,
             supplier_ids_for_name=lambda term: base.resolve_supplier_ids_by_name(
                 term, data=data
             ),
-            supplier_id=supplier_id,
         )
 
         rows = get_paginated_filtered(
