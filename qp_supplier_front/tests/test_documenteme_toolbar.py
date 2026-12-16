@@ -67,6 +67,16 @@ class TestDocumentemeToolbar(unittest.TestCase):
             )
             self.assertNotIn(standalone, self.toolbar)
 
+    def test_batch_observations_modal_se_incluye_una_sola_vez(self):
+        with open(TEMPLATE_PATH, "r") as template:
+            content = template.read()
+        self.assertEqual(
+            content.count(
+                'templates/modal/batch_observations.html"'
+            ),
+            1,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
