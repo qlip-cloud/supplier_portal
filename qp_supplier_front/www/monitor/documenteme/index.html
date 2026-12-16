@@ -77,10 +77,6 @@
                         </div>
                     </div>
                     <div class="dm-toolbar-actions">
-                        {% if can_reassign %}
-                        <button type="button" class="btn btn-primary btn-sm rounded" id="assign-document"
-                            title="Asignar">Asignar</button>
-                        {% endif %}
                         <button type="button" class="btn btn-danger btn-sm rounded" id="reject-document"
                             title="Rechazar">Rechazar</button>
                         {% if can_revert_rejection or can_revert_creation %}
@@ -101,11 +97,22 @@
                         <button type="button" class="btn btn-success btn-sm rounded" id="approve-document"
                             data-can-see-all="{{ 1 if can_see_all else 0 }}"
                             title="Aprobar">Aprobar</button>
-                        <button type="button" class="btn btn-primary btn-sm rounded" id="observations-document"
-                            title="Observaciones">Observaciones</button>
-                        <button type="button" class="btn btn-primary btn-sm rounded" id="export-document-excel"
-                            data-can-see-all="{{ 1 if can_see_all else 0 }}"
-                            title="Exportar facturas a Excel">Exportar Excel</button>
+                        <div class="dropdown d-inline-block">
+                            <button type="button" class="btn btn-primary btn-sm rounded dropdown-toggle"
+                                id="actions-document" data-toggle="dropdown" aria-haspopup="true"
+                                aria-expanded="false" title="Acciones">Acciones</button>
+                            <div class="dropdown-menu dropdown-menu-right" aria-labelledby="actions-document">
+                                {% if can_reassign %}
+                                <button type="button" class="dropdown-item" id="assign-document"
+                                    title="Asignar">Asignar</button>
+                                {% endif %}
+                                <button type="button" class="dropdown-item" id="export-document-excel"
+                                    data-can-see-all="{{ 1 if can_see_all else 0 }}"
+                                    title="Exportar facturas a Excel">Exportar Excel</button>
+                                <button type="button" class="dropdown-item" id="observations-document"
+                                    title="Observaciones">Observaciones</button>
+                            </div>
+                        </div>
                         <button type="button" class="btn btn-primary btn-sm rounded" id="refresh_filter_list"
                             data-is-administrator="{{ 1 if is_administrator else 0 }}"
                             title="Actualizar">Actualizar</button>
@@ -165,6 +172,7 @@
 {% include "qp_supplier_front/templates/modal/timeline.html" %}
 {% include "qp_supplier_front/templates/modal/batch_observations.html" %}
 {% include "qp_supplier_front/templates/modal/export_excel_confirm.html" %}
+{% include "qp_supplier_front/templates/modal/batch_observations.html" %}
 {% include "qp_supplier_front/templates/modal/notifications.html" %}
 {% include "qp_supplier_front/templates/modal/reference_nc.html" %}
 {% include "qp_supplier_front/templates/modal/reference_po.html" %}
