@@ -19,8 +19,6 @@ Todo el cableado de datos pasa por runtime.resolve(): en modo simulador se
 ejecuta en memoria, en modo real con Frappe.
 """
 
-import json
-
 import frappe
 from frappe import parse_json
 
@@ -34,6 +32,7 @@ from qp_supplier_front.services.pagination import get_paginated_filtered
 from qp_supplier_front.services.table_sorting import resolve_order_by
 from qp_supplier_front.uses_cases.collection_invoices.filters import (
     normalize_filters,
+    parse_filter_json,
 )
 
 NOTIFICATIONS = "qp_SP_PurchaseInvoiceNotification"
@@ -153,14 +152,6 @@ def _resolve_order_by(order_by):
     return value if value in ALLOWED_ORDER_FIELDS else "registration_date"
 
 
-def _parse_render_filters(filters):
-    if isinstance(filters, dict):
-        return filters
-    if not filters:
-        return {}
-    return json.loads(filters)
-
-
 @frappe.whitelist()
 def render_more(page, doctype, order_by, filters=None, supplier_id=None,
                 sort_field=None, sort_dir=None):
@@ -169,7 +160,7 @@ def render_more(page, doctype, order_by, filters=None, supplier_id=None,
             response(400, "DocType no permitido")
             return
         order_by = _resolve_order_by(order_by)
-        raw_filters = _parse_render_filters(filters)
+        raw_filters = parse_filter_json(filters)
         data = runtime.resolve().get("data")
         order_clause = resolve_order_by(PURCHASE_INVOICE, sort_field, sort_dir)
 
@@ -214,6 +205,9 @@ def render_more(page, doctype, order_by, filters=None, supplier_id=None,
         )
 
         response(200, "ok", template)
+
+    except ValueError as error:
+        response(400, str(error))
 
     except Exception as error:
         frappe.db.rollback()

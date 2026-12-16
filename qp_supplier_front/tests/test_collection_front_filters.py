@@ -16,6 +16,7 @@ from qp_supplier_front.simulation.store import MemoryStore
 from qp_supplier_front.uses_cases.collection_invoices.filters import (
     extract_like_term,
     normalize_filters,
+    sanitize_filters,
 )
 
 
@@ -41,31 +42,79 @@ class TestCollectionFilters(unittest.TestCase):
         self.assertEqual(result["nvfac_nume"], ["like", "FAC%"])
 
     def test_mapea_nvfac_esta_a_qp_status(self):
-        result = normalize_filters({"nvfac_esta": "V"})
-        self.assertEqual(result["qp_status"], "V")
+        result = normalize_filters({"nvfac_esta": ["like", "V%"]})
+        self.assertEqual(result["qp_status"], ["like", "V%"])
         self.assertNotIn("nvfac_esta", result)
 
-        result = normalize_filters({"nvfac_esta": "0", "qp_status": "A"})
-        self.assertEqual(result["qp_status"], "A")
+        result = normalize_filters({
+            "nvfac_esta": ["like", "V%"],
+            "qp_status": ["like", "A%"],
+        })
+        self.assertEqual(result["qp_status"], ["like", "A%"])
+
+        # Un valor escalar (forma vieja) se ignora como filtro invalido.
+        result = normalize_filters({"nvfac_esta": "V"})
+        self.assertNotIn("qp_status", result)
 
     def test_ignora_valores_vacios_y_select_cero(self):
         result = normalize_filters({
-            "nvpro_ndoc": "",
-            "nvfac_nume": "   ",
+            "nvpro_ndoc": ["like", ""],
+            "nvfac_nume": ["like", "   "],
             "qp_status": "0",
-            "nvtip_docu": "0",
+            "nvtip_docu": ["like", "0%"],
         })
         self.assertEqual(result, {"qp_sync_flow": "COLLECTION"})
 
     def test_tipo_documento_factura_no_filtra_y_otros_vacios(self):
-        result = normalize_filters({"nvtip_docu": "F"})
+        result = normalize_filters({"nvtip_docu": ["like", "F%"]})
         self.assertNotIn("name", result)
         self.assertEqual(result["qp_sync_flow"], "COLLECTION")
 
         for tipo in ("C", "D"):
-            result = normalize_filters({"nvtip_docu": tipo})
+            result = normalize_filters({"nvtip_docu": ["like", tipo + "%"]})
             self.assertEqual(result["name"], ["in", []])
             self.assertEqual(result["qp_sync_flow"], "COLLECTION")
+
+        result = normalize_filters({"nvtip_docu": ["like", "X%"]})
+        self.assertEqual(result["name"], ["in", []])
+
+    def test_sanea_operadores_fechas_y_longitud(self):
+        self.assertEqual(
+            sanitize_filters({
+                "nvpro_ndoc": ["=", "900"],
+                "nvfac_esta": ["not in", ["A"]],
+                "nvfac_fech": ["like", "2026%"],
+                "nvfac_nume": ["like", "x" * 141],
+            }),
+            {},
+        )
+        self.assertEqual(
+            sanitize_filters({
+                "nvfac_fech": ["between", ["2026-01-01", "2026-01-31"]],
+            }),
+            {"nvfac_fech": ["between", ["2026-01-01", "2026-01-31"]]},
+        )
+        self.assertEqual(
+            sanitize_filters({
+                "nvfac_fech": ["between", ["2026-02-01", "2026-01-01"]],
+            }),
+            {},
+        )
+        self.assertEqual(
+            sanitize_filters({
+                "nas": ["like", "x%"],
+                "nvfac_esta": ["LIKE", "A%"],
+            }),
+            {"nvfac_esta": ["like", "A%"]},
+        )
+
+    def test_normalize_acepta_json_y_rechaza_invalido(self):
+        result = normalize_filters('{"nvfac_esta": ["like", "V%"]}')
+        self.assertEqual(result["qp_status"], ["like", "V%"])
+        with self.assertRaises(ValueError):
+            normalize_filters("{bad json")
+        with self.assertRaises(ValueError):
+            normalize_filters('["no", "dict"]')
 
     def test_nombre_proveedor_resuelve_ids(self):
         calls = []
@@ -83,7 +132,7 @@ class TestCollectionFilters(unittest.TestCase):
 
     def test_nombre_proveedor_sin_coincidencias_vacio(self):
         result = normalize_filters(
-            {"nvpro_nomb": "NoExiste"},
+            {"nvpro_nomb": ["like", "%NoExiste%"]},
             supplier_ids_for_name=lambda term: [],
         )
         self.assertEqual(result["name"], ["in", []])
