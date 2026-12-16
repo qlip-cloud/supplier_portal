@@ -149,8 +149,7 @@ $(document).ready(function () {
             order_by: $accordion.data("order_by"),
             sort_field: $accordion.attr("data-sort-field") || "",
             sort_dir: $accordion.attr("data-sort-dir") || "",
-            filters: JSON.stringify(fmtFilters()),
-            supplier_id: $("#supplier_id").val() || ""
+            filters: JSON.stringify(fmtFilters())
         }, "qp_supplier_front.resources.collection_accounts.collection_invoices.render_more", function (response) {
             if (requestId !== requestSeq) {
                 return;

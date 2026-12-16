@@ -138,13 +138,6 @@ class TestCollectionFilters(unittest.TestCase):
         self.assertEqual(result["name"], ["in", []])
         self.assertEqual(result["qp_sync_flow"], "COLLECTION")
 
-    def test_supplier_id_fuerza_nit(self):
-        result = normalize_filters({
-            "nvpro_ndoc": ["like", "999%"],
-        }, supplier_id="9001")
-        self.assertEqual(result["nvpro_ndoc"], "9001")
-        self.assertEqual(result["qp_sync_flow"], "COLLECTION")
-
     def test_extract_like_term(self):
         self.assertEqual(extract_like_term(["like", "%abc%"]), "abc")
         self.assertEqual(extract_like_term("abc%"), "abc")
