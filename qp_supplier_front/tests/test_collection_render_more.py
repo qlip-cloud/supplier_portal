@@ -136,6 +136,32 @@ class TestCollectionRenderMore(unittest.TestCase):
         self.assertEqual(self.catcher.calls[-1]["status"], 400)
         self.assertEqual(self.catcher.calls[-1]["msg"], "Filtros invalidos")
 
+    def test_no_aplica_contexto_supplier(self):
+        from qp_supplier_front.resources.collection_accounts import (
+            collection_invoices as module,
+        )
+        self.store.insert("qp_SP_PurchaseInvoice", {
+            "name": "PI-OTRO-PROVEEDOR", "nvfac_nume": "PI-OTRO-PROVEEDOR",
+            "qp_status": "V", "qp_sync_flow": "COLLECTION",
+            "supplier": "9002", "nvpro_ndoc": "9002",
+            "subtotal": 10, "total": 10,
+            "registration_date": "2026-09-06",
+        })
+        self._call(
+            module,
+            page=0,
+            doctype="qp_SP_PurchaseInvoice",
+            order_by="registration_date",
+            filters="{}",
+        )
+        context = self.fake_frappe.render_template.call_args[0][1]
+        names = [
+            row.get("name")
+            for row in context["purchase_invoice_collection"]
+        ]
+        self.assertIn("PI-OTRO-PROVEEDOR", names)
+        self.assertIn("PI-SIM-0001", names)
+
 
 if __name__ == "__main__":
     unittest.main()

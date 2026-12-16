@@ -3,7 +3,7 @@ from qp_supplier_front.resources.collection_accounts import (
     _collection_invoice_base as base,
 )
 from qp_supplier_front.resources.collection_accounts import runtime
-from qp_supplier_front.services.get_data import get_has_dispatch_permission, has_recent_news
+from qp_supplier_front.services.get_data import has_recent_news
 from qp_supplier_front.services.pagination import get_paginated_filtered
 from qp_supplier_front.services.role_resolver import get_active_role
 from qp_supplier_front.services.flow_config import get_sync_backend
@@ -14,10 +14,10 @@ def get_context(context):
 
     context.simulation_mode = runtime.is_simulation_enabled()
 
-    query_params = frappe.request.args
-    supplier_id = query_params.get("supplier")
-    context.supplier_id = supplier_id
-    context.has_dispatch_permission = get_has_dispatch_permission(supplier_id)
+    # Collection no tiene contexto de proveedor (`?supplier=`): el filtro es
+    # el campo NIT de la barra de filtros.
+    context.supplier_id = None
+    context.has_dispatch_permission = False
     context.has_recent_news = has_recent_news()
     context.show_result = True
     context.is_monitor_view = True
@@ -42,8 +42,6 @@ def get_context(context):
     date_key = "nvfac_fech"
 
     filters = {"qp_sync_flow": "COLLECTION"}
-    if supplier_id:
-        filters["nvpro_ndoc"] = supplier_id
 
     documents = get_paginated_filtered(0, doctype, order_by, filters, data=data)
 

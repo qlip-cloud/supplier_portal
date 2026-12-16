@@ -188,6 +188,16 @@ class TestCollectionFrontTemplates(unittest.TestCase):
         self.assertIn('data-can-see-all', content)
         self.assertIn('data-is-administrator', content)
 
+    def test_sidebar_collection_sin_contexto_supplier(self):
+        path = os.path.join(
+            APP_ROOT, "qp_supplier_front", "templates", "includes",
+            "container.html",
+        )
+        with open(path, "r") as handler:
+            content = handler.read()
+        self.assertIn('href="/monitor/collection"', content)
+        self.assertNotIn('href="/monitor/collection?supplier=', content)
+
 
 if __name__ == "__main__":
     unittest.main()
