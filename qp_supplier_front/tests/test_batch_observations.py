@@ -318,5 +318,55 @@ class TestCollectionBatchCommentReal(unittest.TestCase):
         _FRAPPE.db.commit.assert_not_called()
 
 
+class TestCollectionBatchCommentAccess(unittest.TestCase):
+
+    def setUp(self):
+        _reset_frappe()
+        self.store = MemoryStore()
+        _seed_purchase_invoice(self.store, "PI1")
+        _seed_purchase_invoice(self.store, "PI2")
+        self.store.insert("qp_SP_PurchaseInvoiceAssignedUser", {
+            "name": "ASG-1",
+            "parent": "PI1",
+            "parenttype": "qp_SP_PurchaseInvoice",
+            "user": "sede@x.com",
+        })
+        self.facade = DataFacade(store=self.store)
+        _FRAPPE.get_roles.return_value = [
+            "Administrador Sede Documenteme",
+        ]
+        _FRAPPE.session.user = "sede@x.com"
+
+    def _call(self, doc_names, comment):
+        with patch.object(
+            co_comments.runtime, "resolve", return_value={"data": self.facade}
+        ):
+            co_comments.add_batch_comment(json.dumps(doc_names), comment)
+        return _response()
+
+    def test_rol_restringido_solo_comenta_facturas_asignadas(self):
+        message = self._call(["PI1"], "Revisar")
+        self.assertEqual(message["status"], 200)
+        comments = self.facade.get_all(
+            "qp_SP_PurchaseInvoiceComment",
+            filters={"parent": "PI1"},
+            fields=["message"],
+        )
+        self.assertEqual(len(comments), 1)
+
+    def test_rol_restringido_rechaza_lote_con_factura_no_asignada(self):
+        message = self._call(["PI1", "PI2"], "Revisar")
+        self.assertEqual(message["status"], 403)
+        self.assertEqual(
+            message["msg"],
+            "No tiene acceso a una o m\u00e1s facturas seleccionadas",
+        )
+        comments = self.facade.get_all(
+            "qp_SP_PurchaseInvoiceComment",
+            fields=["parent"],
+        )
+        self.assertEqual(comments, [])
+
+
 if __name__ == "__main__":
     unittest.main()
