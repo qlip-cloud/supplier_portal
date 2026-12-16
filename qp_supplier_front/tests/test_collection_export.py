@@ -150,15 +150,13 @@ class TestCollectionExportEndpoint(unittest.TestCase):
 
     def test_exportacion_exitosa_descarga_xlsx(self):
         collect_mock = self._call(
-            filters=json.dumps({"qp_status": "V"}),
-            supplier_id="9001",
+            filters=json.dumps({"qp_status": ["like", "V%"]}),
         )
         self.assertEqual(self.catcher, [])
         self.assertEqual(
             collect_mock.call_args[0][0],
             {
-                "qp_status": "V",
-                "nvpro_ndoc": "9001",
+                "qp_status": ["like", "V%"],
                 "qp_sync_flow": "COLLECTION",
             },
         )

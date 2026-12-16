@@ -83,10 +83,8 @@ $(document).ready(function () {
     var URL_EXPORT_EXCEL = "/api/method/qp_supplier_front.resources.collection_accounts.export.export_excel";
 
     function exportInvoicesToExcel() {
-        var supplierId = $("#supplier_id").val() || "";
         var url = URL_EXPORT_EXCEL +
             "?filters=" + encodeURIComponent(JSON.stringify(fmtFilters())) +
-            "&supplier_id=" + encodeURIComponent(supplierId) +
             "&nocache=" + new Date().getTime();
         window.open(url, "_blank");
     }
