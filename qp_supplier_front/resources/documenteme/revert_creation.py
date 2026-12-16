@@ -2,7 +2,7 @@
 """
 revert_creation.py (documenteme) - recursos
 ===========================================
-Revierte una factura en "BCC" (Creada en BC) a "E" (Registrado) desde la
+Revierte una factura en "BCC" (Creada en BC) a "E" (En Validación) desde la
 vista del portal.
 
 Dos caminos:

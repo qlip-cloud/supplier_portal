@@ -822,7 +822,7 @@ $(document).ready(function () {
                 $("#batch_observations_text").val("");
                 $("#batch_observations_modal").modal("hide");
                 frappe.msgprint(response.msg || "Observaciones agregadas correctamente");
-                reload();
+                reloadList();
             } else {
                 updateBatchObservationButton();
                 frappe.msgprint(response.msg || "Error al agregar observaciones");

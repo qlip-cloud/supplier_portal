@@ -162,7 +162,7 @@ def render_more(page, doctype, order_by, filters=None, sort_field=None,
         order_by = _resolve_order_by(order_by)
         raw_filters = parse_filter_json(filters)
         data = runtime.resolve().get("data")
-        order_clause = resolve_order_by(doctype, sort_field, sort_dir)
+        order_clause = resolve_order_by(PURCHASE_INVOICE, sort_field, sort_dir)
 
         parsed_filters = normalize_filters(
             raw_filters,

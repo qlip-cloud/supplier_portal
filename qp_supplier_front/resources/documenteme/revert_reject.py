@@ -3,7 +3,7 @@
 revert_reject.py (documenteme) - recursos
 =========================================
 Revierte en lote (o individual) rechazos locales que NO viajaron a documenteme
-y devuelve las facturas a "E" (Registrado / analisis) para reprocesarlas.
+y devuelve las facturas a "E" (En Validación / analisis) para reprocesarlas.
 
 Solo aplica a rechazos que no notificaron eventos 030/032/031:
 
