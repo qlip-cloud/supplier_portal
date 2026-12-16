@@ -26,6 +26,7 @@ SORTABLE_FIELDS = {
     "qp_SP_PurchaseInvoice": (
         "nvpro_ndoc",
         "supplier",
+        "nvfac_nume",
         "invoice_id",
         "nvfac_fech",
         "purchase_order_id",

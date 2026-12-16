@@ -377,6 +377,10 @@ $(document).ready(function () {
         if ($("#accordion").length === 0) {
             return;
         }
+        // collection tiene su propio paginador contra render_more.
+        if ($("#accordion").data("key") === "purchase_invoice_collection") {
+            return;
+        }
 
         $(window).off('scroll', onAnyScroll).on('scroll', onAnyScroll);
         document.removeEventListener('scroll', onAnyScroll, true);

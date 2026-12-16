@@ -1,13 +1,33 @@
 $(document).ready(function () {
 
-    // El scroll infinito generico (qp_supplier_front.js) esta ligado a
-    // documenteme; esta vista usa su propio paginador (render_more).
+    // Paginacion propia contra render_more (el paginador global de
+    // qp_supplier_front.js pertenece a documenteme). Se conserva el filtro
+    // propio .ci-filter para no disparar filter_init() global.
+    var currentPage = 0;
+    var loading = false;
+    var no_more = false;
+    var filterPending = false;
+    var requestSeq = 0;
+    var debounceTimer = null;
+    var assignTargetDoc = null;
+    var today = new Date().toISOString().split("T")[0];
+
     $(window).off("scroll");
+
+    function escapeHtml(value) {
+        return String(value == null ? "" : value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    }
 
     function fmtFilters() {
         var f = {};
 
-        // Solo facturas generadas desde cuentas de cobro (no del sync BC).
+        // Se envia para mantener el contrato actual; el backend tambien lo
+        // fuerza en servidor.
         f["qp_sync_flow"] = "COLLECTION";
 
         var nit = $("#nvpro_ndoc").val();
@@ -15,9 +35,19 @@ $(document).ready(function () {
             f["nvpro_ndoc"] = ["like", String(nit).trim() + "%"];
         }
 
+        var supplierName = $("#nvpro_nomb").val();
+        if (supplierName && String(supplierName).trim()) {
+            f["nvpro_nomb"] = ["like", "%" + String(supplierName).trim() + "%"];
+        }
+
         var invoice = $("#nvfac_nume").val();
         if (invoice && String(invoice).trim()) {
             f["nvfac_nume"] = ["like", String(invoice).trim() + "%"];
+        }
+
+        var docType = $("#nvtip_docu").val();
+        if (docType && docType !== "0") {
+            f["nvtip_docu"] = docType;
         }
 
         var status = $("#qp_status").val();
@@ -25,7 +55,7 @@ $(document).ready(function () {
             f["qp_status"] = status;
         }
 
-        var dateKey = $("#start_date").data("date_key") || "registration_date";
+        var dateKey = $("#start_date").data("date_key") || "nvfac_fech";
         var start = $("#start_date").val();
         var end = $("#end_date").val();
         if (start && end) {
@@ -58,55 +88,344 @@ $(document).ready(function () {
         }, 400);
     });
 
-    var requestSeq = 0;
+    function appendUniqueRows(accordion, html) {
+        var $rows = $("<tbody>").html(html).children("tr");
+        var skipDetail = false;
 
-    function reload() {
+        $rows.each(function () {
+            var $row = $(this);
+            if ($row.hasClass("card-header")) {
+                var rowId = $row.attr("data-row");
+                skipDetail = false;
+                if (rowId && accordion.children("tr.card-header").filter(function () {
+                    return this.getAttribute("data-row") === rowId;
+                }).length) {
+                    skipDetail = true;
+                    return;
+                }
+                accordion.append($row);
+                return;
+            }
+            if (skipDetail) {
+                skipDetail = false;
+                return;
+            }
+            accordion.append($row);
+        });
+    }
+
+    function atScrollBottom() {
+        var doc = document.scrollingElement || document.documentElement;
+        if (!doc) {
+            return false;
+        }
+        var scrollTop = window.pageYOffset || doc.scrollTop || 0;
+        var viewport = window.innerHeight || doc.clientHeight || 0;
+        return (scrollTop + viewport) >= (doc.scrollHeight - 200);
+    }
+
+    function loadMore(isFilter) {
         var $accordion = $("#accordion");
+        if ($accordion.length === 0) {
+            return;
+        }
+        if (!isFilter && (loading || no_more || filterPending)) {
+            return;
+        }
+
+        currentPage++;
+        $("#no-more").hide();
+        loading = true;
+        $("#loading").show();
+
         var requestId = ++requestSeq;
         petition_get_data({
-            page: 0,
+            page: currentPage,
             doctype: $accordion.data("doctype"),
             order_by: $accordion.data("order_by"),
             sort_field: $accordion.attr("data-sort-field") || "",
             sort_dir: $accordion.attr("data-sort-dir") || "",
-            filters: JSON.stringify(fmtFilters())
+            filters: JSON.stringify(fmtFilters()),
+            supplier_id: $("#supplier_id").val() || ""
         }, "qp_supplier_front.resources.collection_accounts.collection_invoices.render_more", function (response) {
             if (requestId !== requestSeq) {
                 return;
             }
+            loading = false;
+
             if (!response || response.status !== 200) {
+                $("#loading").hide();
                 frappe.msgprint(response && response.msg ? response.msg : "Error al cargar facturas");
                 return;
             }
-            $accordion.html(response.data);
+
+            if (!response.data || response.data.trim() === "") {
+                no_more = true;
+                $("#no-more").show();
+                $("#loading").hide();
+                return;
+            }
+
+            appendUniqueRows($accordion, response.data);
             $accordion.find('input[name="seleccion"]').prop("checked", false);
+            updateBatchActionState();
+            $("#loading").hide();
         });
     }
 
+    function reloadList() {
+        clearTimeout(debounceTimer);
+        currentPage = -1;
+        no_more = false;
+        filterPending = false;
+        $("#accordion").empty();
+        $("#no-more").hide();
+        loadMore(true);
+    }
+
     var sortController = window.initListSorting ? window.initListSorting($("#accordion"), function () {
-        reload();
+        reloadList();
     }) : null;
 
-    var debounceTimer = null;
-    $(".ci-filter").on("input change", function () {
+    function filter_init() {
+        currentPage = -1;
+        no_more = false;
+        filterPending = true;
         clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(reload, 300);
+        debounceTimer = setTimeout(function () {
+            filterPending = false;
+            $("#accordion").empty();
+            $("#no-more").hide();
+            loadMore(true);
+        }, 300);
+    }
+
+    // Fechas: maximo hoy y enlace min/max como documenteme.
+    $("#start_date, #end_date").attr("max", today);
+    $("#start_date").on("change", function () {
+        var startDate = $(this).val();
+        if (startDate) {
+            $("#end_date").attr("min", startDate);
+        } else {
+            $("#end_date").removeAttr("min");
+        }
+    });
+    $("#end_date").on("change", function () {
+        var endDate = $(this).val();
+        if (endDate) {
+            $("#start_date").attr("max", endDate);
+        } else {
+            $("#start_date").attr("max", today);
+        }
     });
 
-    $("#refresh_filter_list").on("click", function () {
+    $(".ci-filter").on("input change", filter_init);
+
+    $(window).on("scroll", function () {
+        if (!loading && !no_more && !filterPending && atScrollBottom()) {
+            loadMore(false);
+        }
+    });
+
+    $("#refresh_filter_list").off("click").on("click", function () {
         if (sortController) {
             sortController.reset();
         }
-        reload();
+        $(".ci-filter").not("select").val("");
+        $("select.ci-filter").val("0");
+        $("#start_date, #end_date").removeAttr("min");
+        $("#start_date, #end_date").attr("max", today);
+        filter_init();
     });
 
-    // =====================================================================
-    // Detalle expandible (factura / OC / recepciones)
-    // =====================================================================
     // El detalle viene renderizado en el HTML (igual que documenteme); el
     // acordeon usa data-toggle="collapse". Quitar el handler delegado generico
     // (qp_supplier_front.js) ligado a filas de detalle para esta vista.
     $("#accordion").off("click", ".detail-row");
+    $("#accordion").off("click", ".page-link");
+
+    // Las facturas creadas en BC (BCC) se pueden marcar para asignarlas, pero
+    // no deben volver a aprobarse ni rechazarse (igual que documenteme).
+    function selectionHasBcInvoice() {
+        return $('tbody input[name="seleccion"]:checked[data-state="BCC"]').length > 0;
+    }
+
+    function updateBatchActionState() {
+        var hasBc = selectionHasBcInvoice();
+        $("#approve-document").prop("disabled", hasBc);
+        $("#reject-document").prop("disabled", hasBc);
+    }
+
+    $(document).on("change", 'tbody input[name="seleccion"]', function () {
+        updateBatchActionState();
+    });
+
+    // =====================================================================
+    // Asignacion manual (modal assign.html)
+    // =====================================================================
+    function setAssignUsersMessage(message) {
+        $("#assign-user-list").html(
+            '<div class="assign-user-empty">' + message + '</div>');
+    }
+
+    function loadAssignUsers() {
+        setAssignUsersMessage("Cargando usuarios...");
+        $("#assign-user-search").val("");
+
+        petition_get_data({}, "qp_supplier_front.resources.collection_accounts.assign.get_users", function (response) {
+            var users = response.data || [];
+            if (!users.length) {
+                setAssignUsersMessage("No hay usuarios disponibles");
+                return;
+            }
+
+            var html = "";
+            $.each(users, function (index, u) {
+                var fullName = (u.first_name || "") + " " + (u.last_name || "");
+                fullName = $.trim(fullName).replace(/\s+/g, " ");
+                if (!fullName || fullName.indexOf(" ") === -1) {
+                    fullName = u.name;
+                }
+                html += '<label class="assign-user-option">' +
+                    '<input type="checkbox" name="assign-user" value="' + escapeHtml(u.name) + '">' +
+                    '<span>' + escapeHtml(fullName) + '</span>' +
+                    '</label>';
+            });
+
+            $("#assign-user-list").html(html);
+        });
+    }
+
+    function getSelectedAssignUsers() {
+        var users = [];
+        $("#assign-user-list input[name=\"assign-user\"]:checked").each(function () {
+            users.push($(this).val());
+        });
+        return users;
+    }
+
+    function getAssignUserNames(users) {
+        var names = [];
+        $("#assign-user-list input[name=\"assign-user\"]").each(function () {
+            if (users.indexOf($(this).val()) !== -1) {
+                names.push($(this).closest("label").find("span").text());
+            }
+        });
+        return names;
+    }
+
+    $("#assign-user-search").on("input", function () {
+        var term = $.trim($(this).val()).toLowerCase();
+        $("#assign-user-list .assign-user-option").each(function () {
+            var search = $(this).text().toLowerCase();
+            $(this).toggle(!term || search.indexOf(term) !== -1);
+        });
+    });
+
+    function openAssignModal(targetDoc) {
+        assignTargetDoc = targetDoc;
+        $("#assign_invoice_modal_label").text(targetDoc ? "Asignar Factura" : "Asignar Facturas");
+
+        var doc_names = [];
+        if (targetDoc) {
+            doc_names.push(targetDoc);
+        } else {
+            var selected = $('tbody input[name="seleccion"]:checked');
+            if (selected.length === 0) {
+                frappe.msgprint("Seleccione al menos una factura");
+                assignTargetDoc = null;
+                return;
+            }
+            selected.each(function () {
+                doc_names.push($(this).val());
+            });
+        }
+
+        var $tbody = $("#assign-table-body");
+        $tbody.empty();
+        loadAssignUsers();
+
+        petition_get_data({
+            doc_names: JSON.stringify(doc_names)
+        }, "qp_supplier_front.resources.collection_accounts.assign.get_document_data", function (response) {
+            if (response && response.data && response.data.length > 0) {
+                response.data.forEach(function (doc) {
+                    $tbody.append(
+                        "<tr><td>" + escapeHtml(doc.nvfac_nume || "") + "</td><td>" +
+                        escapeHtml(doc.nvfac_orde || "") + "</td><td>" +
+                        escapeHtml(doc.nvfac_rece || "") + "</td></tr>"
+                    );
+                });
+            }
+        });
+
+        $("#assign_invoice_modal").modal("show");
+    }
+
+    $("#assign-document").on("click", function () {
+        openAssignModal(null);
+    });
+
+    $(document).on("click", ".btn-control-assign", function (event) {
+        event.stopPropagation();
+        openAssignModal($(this).data("name"));
+    });
+
+    $("#confirm-assign").on("click", function () {
+        var users = getSelectedAssignUsers();
+        if (!users.length) {
+            frappe.msgprint("Seleccione al menos un usuario para asignar");
+            return;
+        }
+
+        var doc_names = [];
+        var targetDoc = assignTargetDoc;
+        if (targetDoc) {
+            doc_names.push(targetDoc);
+        } else {
+            $('tbody input[name="seleccion"]:checked').each(function () {
+                doc_names.push($(this).val());
+            });
+        }
+
+        var assignedNames = getAssignUserNames(users);
+        var assignedTitle = "Asignado a:\n" + assignedNames.map(function (name) {
+            return "- " + name;
+        }).join("\n");
+
+        $("#confirm-assign").prop("disabled", true);
+        $("#assign_invoice_modal").modal("hide");
+        showOverlay(true);
+
+        petition_get_data({
+            doc_names: JSON.stringify(doc_names),
+            users: JSON.stringify(users)
+        }, "qp_supplier_front.resources.collection_accounts.assign.assign", function (response) {
+            showOverlay(false);
+            $("#confirm-assign").prop("disabled", false);
+            frappe.msgprint(response && response.msg ? response.msg : "");
+            if (response && response.status === 200) {
+                if (targetDoc) {
+                    var $btn = $('.btn-control-assign[data-name="' + targetDoc + '"]');
+                    $btn.css("color", "#007bff");
+                    $btn.attr("title", assignedTitle);
+                } else {
+                    $('tbody input[name="seleccion"]:checked').each(function () {
+                        var $btn = $(this).closest("tr").find(".btn-control-assign");
+                        $btn.css("color", "#007bff");
+                        $btn.attr("title", assignedTitle);
+                    });
+                    $('tbody input[name="seleccion"]:checked').prop("checked", false);
+                }
+                updateBatchActionState();
+            }
+            assignTargetDoc = null;
+        });
+    });
+
+    $("#assign_invoice_modal").on("hidden.bs.modal", function () {
+        assignTargetDoc = null;
+    });
 
     // =====================================================================
     // Aprobacion (con pre-validacion y confirmacion de violaciones)
@@ -115,6 +434,10 @@ $(document).ready(function () {
         var selected = $('tbody input[name="seleccion"]:checked');
         if (selected.length === 0) {
             frappe.msgprint("Seleccione al menos una factura");
+            return;
+        }
+        if (selectionHasBcInvoice()) {
+            frappe.msgprint("Las facturas creadas en BC no se pueden aprobar. Desmar\u00e1quelas para continuar.");
             return;
         }
 
@@ -145,15 +468,16 @@ $(document).ready(function () {
                         var $row = $(this).closest("tr");
                         if (approvedNames.indexOf($(this).val()) !== -1) {
                             $row.find(".status-badge")
-                                .removeClass("status-open status-ready status-cancelled")
+                                .removeClass("status-open status-ready status-cancelled status-progress status-default")
                                 .addClass("status-default")
                                 .text(badgeText);
                         }
                         $(this).prop("checked", false);
                     });
+                    updateBatchActionState();
                 }
                 if (response.status === 200 || (response.data && (response.data.errors || []).length > 0)) {
-                    reload();
+                    reloadList();
                 }
             });
         };
@@ -172,9 +496,9 @@ $(document).ready(function () {
                 }
 
                 var detail = violations.map(function (item) {
-                    var html = "<li><strong>" + (item.nvfac_nume || "") + "</strong><ul>";
+                    var html = "<li><strong>" + escapeHtml(item.nvfac_nume || "") + "</strong><ul>";
                     (item.violations || []).forEach(function (message) {
-                        html += "<li>" + message + "</li>";
+                        html += "<li>" + escapeHtml(message) + "</li>";
                     });
                     html += "</ul></li>";
                     return html;
@@ -201,6 +525,10 @@ $(document).ready(function () {
             frappe.msgprint("Seleccione al menos una factura");
             return;
         }
+        if (selectionHasBcInvoice()) {
+            frappe.msgprint("Las facturas creadas en BC no se pueden rechazar. Desmar\u00e1quelas para continuar.");
+            return;
+        }
         $("#reject_invoice_motive").modal("show");
     });
 
@@ -211,15 +539,6 @@ $(document).ready(function () {
     // =====================================================================
     // Notificaciones (modal del icono de la columna)
     // =====================================================================
-    function escapeHtml(value) {
-        return String(value == null ? "" : value)
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-            .replace(/'/g, "&#39;");
-    }
-
     function formatNotificationDate(value) {
         if (!value) {
             return "";
@@ -485,7 +804,7 @@ $(document).ready(function () {
                 $("#batch_observations_text").val("");
                 $("#batch_observations_modal").modal("hide");
                 frappe.msgprint(response.msg || "Observaciones agregadas correctamente");
-                reload();
+                reloadList();
             } else {
                 updateBatchObservationButton();
                 frappe.msgprint(response.msg || "Error al agregar observaciones");
@@ -511,11 +830,6 @@ $(document).ready(function () {
         window.open(noCacheUrl, "_blank");
     });
 
-    $(document).on("click", ".btn-control-assign", function (event) {
-        event.stopPropagation();
-        frappe.msgprint("Asignación: pendiente de configuración");
-    });
-
     $("#confirm-reject").on("click", function () {
         var doc_names = [];
         $('tbody input[name="seleccion"]:checked').each(function () {
@@ -538,7 +852,7 @@ $(document).ready(function () {
             showOverlay(false);
             frappe.msgprint(response.msg);
             if (response.status === 200) {
-                reload();
+                reloadList();
             }
         });
     });

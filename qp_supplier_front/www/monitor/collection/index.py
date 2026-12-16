@@ -26,13 +26,20 @@ def get_context(context):
     context.active_role = get_active_role(user_roles)
     context.is_documenteme_admin = context.active_role is not None
     context.documenteme_backend = get_sync_backend()
+    role_flags = base.role_context(
+        user_roles, frappe.session.user == "Administrator"
+    )
+    context.is_administrator = role_flags["is_administrator"]
+    context.can_reassign = role_flags["can_reassign"]
+    context.can_assign_bc = role_flags["can_assign_bc"]
+    context.can_see_all = role_flags["can_see_all"]
 
     data = runtime.resolve().get("data")
 
     key = "purchase_invoice_collection"
     doctype = "qp_SP_PurchaseInvoice"
     order_by = "registration_date"
-    date_key = "registration_date"
+    date_key = "nvfac_fech"
 
     filters = {"qp_sync_flow": "COLLECTION"}
     if supplier_id:
@@ -40,6 +47,7 @@ def get_context(context):
 
     documents = get_paginated_filtered(0, doctype, order_by, filters, data=data)
 
+    base.attach_supplier_info(documents, data=data)
     base.attach_notification_info(documents, data=data)
     base.attach_reception_info(documents, data=data)
     base.attach_assignment_info(documents, data=data)
