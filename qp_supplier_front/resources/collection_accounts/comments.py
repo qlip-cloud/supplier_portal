@@ -23,8 +23,12 @@ import frappe
 
 from qp_supplier_front.resources.collection_accounts import runtime
 from qp_supplier_front.resources.response import handler as response
+from qp_supplier_front.services.documenteme_access import (
+    can_see_all_documenteme,
+)
 
 PURCHASE_INVOICE = "qp_SP_PurchaseInvoice"
+ASSIGNED_USERS_DOCTYPE = "qp_SP_PurchaseInvoiceAssignedUser"
 COMMENT_DOCTYPE = "qp_SP_PurchaseInvoiceComment"
 COMMENT_READ_DOCTYPE = "qp_SP_PurchaseInvoiceCommentRead"
 
@@ -69,6 +73,43 @@ def _existing_doc_names(data, doc_names):
         )
     found = set(row.get("name") for row in (rows or []))
     return [name for name in doc_names if name in found]
+
+
+def _accessible_doc_names(data, doc_names):
+    """Facturas del lote visibles para el usuario segun rol/asignacion.
+
+    Vision total (Administrator / Administrador Documenteme) accede a todo.
+    Roles restringidos solo a las facturas que tienen en assigned_users.
+    """
+    try:
+        roles = frappe.get_roles()
+    except Exception:
+        roles = []
+    if can_see_all_documenteme(roles):
+        return list(doc_names)
+    session = getattr(frappe, "session", None)
+    user = getattr(session, "user", None) if session else None
+    if not user:
+        user = _current_user(data)
+    filters = {
+        "parent": ["in", doc_names],
+        "parenttype": PURCHASE_INVOICE,
+        "user": user,
+    }
+    if data is not None:
+        rows = data.get_all(
+            ASSIGNED_USERS_DOCTYPE,
+            filters=filters,
+            fields=["parent"],
+        )
+    else:
+        rows = frappe.get_all(
+            ASSIGNED_USERS_DOCTYPE,
+            filters=filters,
+            fields=["parent"],
+        )
+    assigned = set(row.get("parent") for row in (rows or []))
+    return [name for name in doc_names if name in assigned]
 
 
 def _current_user(data):
@@ -315,6 +356,13 @@ def add_batch_comment(doc_names, comment):
         existing = _existing_doc_names(data, names)
         if len(existing) != len(names):
             response(400, "Una o m\u00e1s facturas seleccionadas no existen")
+            return
+        accessible = _accessible_doc_names(data, names)
+        if len(accessible) != len(names):
+            response(
+                403,
+                "No tiene acceso a una o m\u00e1s facturas seleccionadas",
+            )
             return
 
         now = _now_str()
