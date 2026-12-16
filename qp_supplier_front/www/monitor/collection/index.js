@@ -47,23 +47,27 @@ $(document).ready(function () {
 
         var docType = $("#nvtip_docu").val();
         if (docType && docType !== "0") {
-            f["nvtip_docu"] = docType;
+            f["nvtip_docu"] = ["like", String(docType).trim() + "%"];
         }
 
         var status = $("#qp_status").val();
         if (status && status !== "0") {
-            f["qp_status"] = status;
+            f["qp_status"] = ["like", String(status).trim() + "%"];
         }
 
         var dateKey = $("#start_date").data("date_key") || "nvfac_fech";
-        var start = $("#start_date").val();
-        var end = $("#end_date").val();
+        var start = $("#start_date").val() ? String($("#start_date").val()).trim() : "";
+        var end = $("#end_date").val() ? String($("#end_date").val()).trim() : "";
         if (start && end) {
-            f[dateKey] = ["between", [start, end]];
+            if (start <= end) {
+                f[dateKey] = ["between", [start, end]];
+            }
         } else if (start) {
             f[dateKey] = [">=", start];
         } else if (end) {
-            f[dateKey] = ["<=", end];
+            // between [end, end]: Frappe suma un dia al limite superior en
+            // campos Datetime, por lo que incluye todo el dia final.
+            f[dateKey] = ["between", [end, end]];
         }
 
         return f;
