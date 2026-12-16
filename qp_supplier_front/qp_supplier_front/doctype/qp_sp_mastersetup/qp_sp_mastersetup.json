@@ -6,6 +6,9 @@
  "engine": "InnoDB",
 "field_order": [
     "supplier_date_sync",
+    "purchase_order_autofill",
+    "purchase_order_name_length",
+    "purchase_order_fill_char",
     "auto_reject",
     "assign_invoices_without_po",
     "reject_retry_max_attempts",
@@ -39,6 +42,26 @@
     "fieldname": "supplier_date_sync",
     "fieldtype": "Datetime",
     "label": "supplier_date_sync"
+   },
+   {
+    "default": "0",
+    "fieldname": "purchase_order_autofill",
+    "fieldtype": "Check",
+    "label": "Autorelleno del nombre de la OC",
+    "description": "Si est\u00e1 marcado, el nombre de la orden de compra se rellena a la izquierda hasta la longitud configurada."
+   },
+   {
+    "fieldname": "purchase_order_name_length",
+    "fieldtype": "Int",
+    "label": "Longitud del nombre de la OC",
+    "description": "Cantidad total de caracteres del nombre de la orden de compra. Sin valor por defecto: var\u00eda por sitio."
+   },
+   {
+    "default": "0",
+    "fieldname": "purchase_order_fill_char",
+    "fieldtype": "Data",
+    "label": "Car\u00e1cter de relleno de la OC",
+    "description": "Car\u00e1cter usado para completar el nombre de la orden de compra a la izquierda (debe ser uno solo)."
    },
     {
      "fieldname": "auto_reject",
@@ -215,7 +238,7 @@
 "index_web_pages_for_search": 1,
   "issingle": 1,
   "links": [],
-   "modified": "2026-11-22 14:30:00.000000",
+   "modified": "2026-12-15 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Qp Supplier Front",
  "name": "qp_SP_MasterSetup",
