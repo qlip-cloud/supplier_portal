@@ -17,6 +17,9 @@ Las helpers de calculo puro estan separadas de las que consultan la base.
 """
 from qp_supplier_front.services.enrich_document_detail import enrich_document_detail
 from qp_supplier_front.services.user_display import resolve_user_display_name
+from qp_supplier_front.uses_cases.documenteme.revert_reject import (
+    can_revert_rejection,
+)
 
 
 NON_XML = "XML"
@@ -59,6 +62,7 @@ def _enrich_doc(doc, doctype, data=None, references=None,
     _enrich_allowance_charges(doc, doctype, data)
     _enrich_attached_files(doc, doctype, data)
     _enrich_assignment(doc, data)
+    _enrich_revertible_rejection(doc)
     if data is not None:
         enrich_document_detail(doc, data=data, references=references,
                                include_products=include_products)
@@ -137,6 +141,21 @@ def count_non_xml(attached_files):
     """Cuenta los adjuntos cuyo file_type no es XML."""
     return len(
         [f for f in attached_files if f.get("file_type", "").upper() != NON_XML]
+    )
+
+
+def _enrich_revertible_rejection(doc):
+    """Marca si el rechazo de la fila puede revertirse a "E".
+
+    El endpoint revalida con los logs de evento; aqui basta la secuencia/ueve
+    (los docs vienen con fields=["*"]).
+    """
+    doc["revertible_rejection"] = can_revert_rejection(
+        doc.get("nvfac_esta"),
+        doc.get("nvfac_ueve"),
+        doc.get("qp_event_sequence"),
+        doc.get("qp_is_event_completed"),
+        False,
     )
 
 

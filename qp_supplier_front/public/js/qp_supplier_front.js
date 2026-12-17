@@ -51,6 +51,99 @@ function closeNav() {
     document.getElementById("overlay").style.display = "none";
 }
 
+// Ordenamiento generico de tablas con encabezados th[data-sort-field].
+// Estado en el tbody: data-sort-field / data-sort-dir (vacio = orden por
+// defecto). Ciclo por columna: asc -> desc -> sin orden (default).
+function initListSorting($accordion, onChange) {
+    if (!$accordion || !$accordion.length) {
+        return null;
+    }
+
+    var $headers = $accordion.closest("table").find("thead th[data-sort-field]");
+    if (!$headers.length) {
+        return null;
+    }
+
+    function current() {
+        return {
+            field: $accordion.attr("data-sort-field") || "",
+            dir: $accordion.attr("data-sort-dir") || ""
+        };
+    }
+
+    function render() {
+        var state = current();
+        $headers.each(function () {
+            var $th = $(this);
+            var active = state.field === $th.attr("data-sort-field");
+            var direction = active ? state.dir : "";
+            $th.removeClass("sort-asc sort-desc");
+            if (direction === "asc") {
+                $th.addClass("sort-asc").attr("aria-sort", "ascending");
+            } else if (direction === "desc") {
+                $th.addClass("sort-desc").attr("aria-sort", "descending");
+            } else {
+                $th.attr("aria-sort", "none");
+            }
+        });
+    }
+
+    function setSort(field, dir) {
+        if (field && (dir === "asc" || dir === "desc")) {
+            $accordion.attr("data-sort-field", field);
+            $accordion.attr("data-sort-dir", dir);
+        } else {
+            $accordion.removeAttr("data-sort-field");
+            $accordion.removeAttr("data-sort-dir");
+        }
+        render();
+    }
+
+    function toggle(field) {
+        if (!field) {
+            return;
+        }
+        var state = current();
+        if (state.field !== field) {
+            setSort(field, "asc");
+        } else if (state.dir === "asc") {
+            setSort(field, "desc");
+        } else {
+            setSort("", "");
+        }
+        if (onChange) {
+            onChange(current());
+        }
+    }
+
+    $headers.on("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        toggle($(this).attr("data-sort-field"));
+    });
+    $headers.on("keydown", function (event) {
+        if (event.key === "Enter" || event.key === " " ||
+            event.keyCode === 13 || event.keyCode === 32) {
+            event.preventDefault();
+            event.stopPropagation();
+            toggle($(this).attr("data-sort-field"));
+        }
+    });
+
+    render();
+    var controller = {
+        current: current,
+        set: setSort,
+        reset: function () {
+            setSort("", "");
+        },
+        toggle: toggle
+    };
+    $accordion.data("sortController", controller);
+    return controller;
+}
+window.initListSorting = initListSorting;
+
 
 
 $(document).ready(function () {
@@ -187,6 +280,10 @@ $(document).ready(function () {
     })
 
     $("#refresh_filter_list").on("click", function () {
+        var sortController = $("#accordion").data("sortController");
+        if (sortController) {
+            sortController.reset();
+        }
         $(".filter-list").not("select").val("")
         $(".filter-list.filter-check").val("0")
         $(".filter-list.date").removeAttr("min").removeAttr("max");
@@ -280,6 +377,10 @@ $(document).ready(function () {
         if ($("#accordion").length === 0) {
             return;
         }
+        // collection tiene su propio paginador contra render_more.
+        if ($("#accordion").data("key") === "purchase_invoice_collection") {
+            return;
+        }
 
         $(window).off('scroll', onAnyScroll).on('scroll', onAnyScroll);
         document.removeEventListener('scroll', onAnyScroll, true);
@@ -359,6 +460,8 @@ $(document).ready(function () {
                     "doctype": accordion.data("doctype"),
                     "doctype_detail": accordion.data("doctype_detail"),
                     "order_by": accordion.data("order_by"),
+                    "sort_field": accordion.attr("data-sort-field") || "",
+                    "sort_dir": accordion.attr("data-sort-dir") || "",
                     "date_key": accordion.data("date_key"),
                     supplier_id,
                     filters
@@ -428,20 +531,20 @@ function getValidInputs() {
     let $start_date = $("#start_date")
     let $end_date = $("#end_date")
     let date_key = $start_date.data("date_key")
-    
-    if ($start_date.val() && $end_date.val()) {
-        if ($start_date.val().trim() && $end_date.val().trim()) {
-            inputs[date_key] = ["between", [$start_date.val(), $end_date.val()]]
-        } else {
+    let start_date = $start_date.val() ? $start_date.val().trim() : ""
+    let end_date = $end_date.val() ? $end_date.val().trim() : ""
 
-            if ($start_date.val().trim()) {
-                inputs[date_key] = [">=", $start_date.val()]
+    if (date_key) {
+        if (start_date && end_date) {
+            if (start_date <= end_date) {
+                inputs[date_key] = ["between", [start_date, end_date]]
             }
-
-            if ($end_date.val().trim()) {
-
-                inputs[date_key] = ["<=", $end_date.val()]
-            }
+        } else if (start_date) {
+            inputs[date_key] = [">=", start_date]
+        } else if (end_date) {
+            // between [end, end]: Frappe suma un dia al limite superior en
+            // campos Datetime, por lo que incluye todo el dia final.
+            inputs[date_key] = ["between", [end_date, end_date]]
         }
     }
 

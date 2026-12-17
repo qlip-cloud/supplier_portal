@@ -1,3 +1,9 @@
+{%- set tipo_doc_labels = {
+    "F": "FAC",
+    "C": "NC",
+    "D": "ND"
+} -%}
+
 {%- set status_class = {
     "A": "status-paid",
     "E": "status-open",
@@ -6,6 +12,10 @@
     "BCC": "status-default",
     "PA": "status-progress",
     "PR": "status-progress",
+    "PSA": "status-progress",
+    "SR": "status-open",
+    "SO": "status-open",
+    "FE": "status-default",
     "T": "status-default"
 } -%}
 
@@ -17,30 +27,52 @@
     "BCC": "Creada en BC",
     "PA": "En proceso de aprobación",
     "PR": "En proceso de rechazo",
+    "PSA": "Por Autorización",
+    "SR": "Sin referencia",
+    "SO": "Sin OC",
+    "FE": "Cerrada",
     "T": ""
 } -%}
 
 {% if purchase_invoice_collection %}
 {% for row in purchase_invoice_collection %}
-<tr class="card-header" data-toggle="collapse" data-target="#detail-{{ row.name.replace(':', '_') }}" aria-expanded="false">
-    <td class="text-center" style="width:40px">
-        <input type="checkbox" name="seleccion" value="{{ row.name }}" onclick="event.stopPropagation()" {% if row.qp_status in ["A", "R", "BCC", "PA", "PR"] %}disabled{% endif %}>
+<tr class="card-header" data-row="{{ row.name }}" data-state="{{ row.qp_status }}" data-toggle="collapse"
+    data-target="#detail-{{ row.name.replace(':', '_') }}" aria-expanded="false">
+    <td class="text-center">
+        <input type="checkbox" name="seleccion" value="{{ row.name }}" data-state="{{ row.qp_status }}"
+            onclick="event.stopPropagation()"
+            {% if row.qp_status in ["A", "R", "PA", "PR", "PSA", "SR", "SO", "FE"] or (row.qp_status == "BCC" and not (can_assign_bc|default(false))) %}disabled{% endif %}>
     </td>
     <td>{{ row.nvpro_ndoc or "" }}</td>
-    <td>{{ row.supplier or "" }}</td>
+    <td>{{ row.nvpro_nomb or row.supplier_name or row.supplier or "" }}</td>
+    <td class="text-center">{{ tipo_doc_labels.get("F", "FAC") }}</td>
     <td>
-        {{ row.invoice_id or "-" }}
+        {{ row.nvfac_nume or row.name }}
         <span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle">expand_more</span>
     </td>
+    <td>{{ row.invoice_id or "" }}</td>
     <td>{{ frappe.utils.formatdate(row.nvfac_fech or row.registration_date, "dd-MM-yyyy") if (row.nvfac_fech or row.registration_date) else "" }}</td>
-    <td>{{ row.purchase_order_id or "" }}</td>
+    <td>
+        {% set ordenes = row.ordenes_compra or ([row.purchase_order_id] if row.purchase_order_id else []) %}
+        {% if ordenes %}
+            {{ ordenes[:3] | join(", ") }}
+            {% if ordenes | length > 3 %}
+            <span class="oc-more" title="{{ ordenes | join(', ') }}">+{{ ordenes | length - 3 }}</span>
+            {% endif %}
+        {% else %}
+            <span class="material-symbols-outlined" style="color:#8a9099;font-size:18px">add_circle</span>
+        {% endif %}
+    </td>
     <td>
         {% if row.recepciones %}
-            {% for rep in row.recepciones %}
+            {% for rep in row.recepciones[:3] %}
             <span class="receipt-badge" title="Recibo de compra">{{ rep }}</span>
             {% endfor %}
+            {% if row.recepciones | length > 3 %}
+            <span class="receipt-badge receipt-more" title="{{ row.recepciones | join(', ') }}">+{{ row.recepciones | length - 3 }}</span>
+            {% endif %}
         {% else %}
-            <span class="material-symbols-outlined" style="color:#004D90;font-size:18px;cursor:pointer">add_circle</span>
+            <span class="material-symbols-outlined" style="color:#8a9099;font-size:18px">add_circle</span>
         {% endif %}
     </td>
     <td>{{ frappe.utils.fmt_money(row.subtotal or 0, currency=row.currency or "COP") }}</td>
@@ -53,8 +85,8 @@
             <span class="status-badge {{ status_class.get(row.qp_status, 'status-default') }}">{{ estado_labels.get(row.qp_status, "") }}</span>
         {% endif %}
     </td>
-    <td class="text-center" style="white-space:nowrap">
-        <button type="button" class="btn-control-timeline" style="color:{{ '#004D90' if row.has_unread_comment else '#6c757d' }};border:0;background:none;padding:6px 8px;cursor:pointer;vertical-align:middle" title="{{ 'Observaciones (' ~ row.comment_count ~ ')' if row.comment_count else 'Observaciones' }}" data-name="{{ row.name }}">
+    <td class="text-right" style="white-space:nowrap">
+        <button type="button" class="btn-control-timeline" style="color:{{ '#004D90' if row.has_unread_comment else '#6c757d' }};border:0;background:none;padding:6px 8px;cursor:pointer;vertical-align:middle" title="Observaciones" data-name="{{ row.name }}">
             <span class="material-symbols-outlined" style="font-size:22px">comment</span>
         </button>
         <button type="button" class="btn-control-alert" style="color:{{ '#dc3545' if row.notification_urgent else ('#ff8c00' if row.notification_open else '#6c757d') }};border:0;background:none;padding:6px 8px;cursor:pointer;vertical-align:middle" title="{{ 'Notificaciones abiertas: ' ~ row.notification_open if row.notification_open else 'Notificaciones' }}" data-name="{{ row.name }}">
@@ -63,21 +95,50 @@
         <button type="button" class="btn-control-download" style="color:{{ '#28a745' if row.non_xml_count > 0 else '#6c757d' }};border:0;background:none;padding:6px 8px;cursor:pointer;vertical-align:middle" title="{% if row.non_xml_count > 0 %}Descargar documentos{% else %}Sin documentos{% endif %}" data-name="{{ row.name }}" data-nvfac-nume="{{ row.nvfac_nume }}">
             <span class="material-symbols-outlined" style="font-size:22px">download</span>
         </button>
-        <button type="button" class="btn-control-assign" style="color:{{ '#007bff' if row.assigned_to_names else '#6c757d' }};border:0;background:none;padding:6px 8px;cursor:pointer;vertical-align:middle" title="{{ row.assigned_to_name or 'Asignado a' }}" data-name="{{ row.name }}">
+        {% if (can_reassign|default(false)) and row.qp_status != "FE" and (row.qp_status != "BCC" or (can_assign_bc|default(false))) %}
+        <button type="button" class="btn-control-assign" style="color:{{ '#007bff' if row.assigned_to_name else '#6c757d' }};border:0;background:none;padding:6px 8px;cursor:pointer;vertical-align:middle" title="{{ row.assigned_to_name or 'Asignado a' }}" data-name="{{ row.name }}">
             <span class="material-symbols-outlined" style="font-size:22px">assignment_ind</span>
         </button>
+        {% endif %}
     </td>
 </tr>
 <tr class="collapse" id="detail-{{ row.name.replace(':', '_') }}" data-parent="#accordion">
-    <td colspan="12">
+    <td colspan="14">
         <div class="row">
             <div class="col-lg-4">
-                <h5 style="color:#004D90;font-size:14px;font-weight:bold;margin:0 0 4px 0">Detalle de la factura</h5>
+                <h5 style="color:#004D90;font-size:14px;font-weight:bold;margin:0 0 4px 0">Productos Factura</h5>
                 <div style="color:#8a9099;font-size:12px;margin-bottom:8px">
-                    Factura: <strong>{{ row.invoice_id or "-" }}</strong> &middot;
-                    Proveedor: {{ row.supplier or "-" }} &middot;
+                    Factura: <strong>{{ row.nvfac_nume or row.name }}</strong> &middot;
+                    Proveedor: {{ row.nvpro_nomb or row.supplier or "-" }} &middot;
                     NIT: {{ row.nvpro_ndoc or "-" }}
+                    {% if row.nvfac_conv == "2" %}
+                    <span class="badge" style="background-color:#6c757d;color:#fff;font-size:11px;margin-left:6px">Crédito</span>
+                    {% endif %}
                 </div>
+                {% if row.detail_lines %}
+                <table class="table inner-table">
+                    <thead>
+                        <tr>
+                            <th>Código</th>
+                            <th>UDM</th>
+                            <th>Cantidad</th>
+                            <th>Valor unitario</th>
+                            <th style="text-align:center !important">Valor total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in row.detail_lines %}
+                        <tr>
+                            <td>{{ p.nvpro_codi or "-" }}</td>
+                            <td>{{ p.nvuni_desc or "" }}</td>
+                            <td>{{ p.nvdet_tcan or 0 }}</td>
+                            <td style="text-align:right !important">{{ frappe.utils.fmt_money(p.nvdet_valo or 0, currency=row.currency or "COP") }}</td>
+                            <td style="text-align:right !important">{{ frappe.utils.fmt_money(p.nvdet_stot or 0, currency=row.currency or "COP") }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}
                 <table class="table inner-table">
                     <thead>
                         <tr>
@@ -94,11 +155,16 @@
                         </tr>
                     </tbody>
                 </table>
+                {% endif %}
             </div>
             <div class="col-lg-4">
                 <h5 style="color:#004D90;font-size:14px;font-weight:bold;margin:0 0 4px 0">Productos Orden de compra</h5>
                 <div style="color:#8a9099;font-size:12px;margin-bottom:8px">
-                    Orden: <strong>{{ row.purchase_order_id or "-" }}</strong>
+                    {% set ordenes = row.ordenes_compra or ([row.purchase_order_id] if row.purchase_order_id else []) %}
+                    {% if ordenes %}
+                    <span style="color:#004D90;font-weight:bold">{{ ordenes[:3] | join(", ") }}</span>
+                    {% if ordenes | length > 3 %}<span class="oc-more" title="{{ ordenes | join(', ') }}">+{{ ordenes | length - 3 }}</span>{% endif %}
+                    {% else %}<span>-</span>{% endif %}
                 </div>
                 {% if row.productos_orden_compra %}
                 <table class="table inner-table">
@@ -108,7 +174,7 @@
                             <th>UDM</th>
                             <th>Cantidad</th>
                             <th>Valor unitario</th>
-                            <th>Valor total</th>
+                            <th style="text-align:center !important">Valor total</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -117,8 +183,8 @@
                             <td>{{ p.codigo or "-" }}</td>
                             <td>{{ p.udm or "" }}</td>
                             <td>{{ p.cantidad or 0 }}</td>
-                            <td>{{ frappe.utils.fmt_money(p.valor_unitario or 0, currency=row.currency or "COP") }}</td>
-                            <td>{{ frappe.utils.fmt_money(p.valor_total or 0, currency=row.currency or "COP") }}</td>
+                            <td style="text-align:right !important">{{ frappe.utils.fmt_money(p.valor_unitario or 0, currency=row.currency or "COP") }}</td>
+                            <td style="text-align:right !important">{{ frappe.utils.fmt_money(p.valor_total or 0, currency=row.currency or "COP") }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -161,7 +227,7 @@
                                             <th>UDM</th>
                                             <th>Cantidad</th>
                                             <th>Valor unitario</th>
-                                            <th>Valor total</th>
+                                            <th style="text-align:center !important">Valor total</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -205,6 +271,6 @@
 {% endfor %}
 {% elif show_result %}
 <tr>
-    <td colspan="12" class="text-center" style="padding:24px;color:#8a9099">No hay facturas para mostrar.</td>
+    <td colspan="14" class="text-center" style="padding:24px;color:#8a9099">No hay facturas para mostrar.</td>
 </tr>
 {% endif %}
