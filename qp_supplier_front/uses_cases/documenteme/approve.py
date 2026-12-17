@@ -1856,7 +1856,8 @@ def _split_pending_super(valid, allocation, receipt_bank_fn, rows, current_user,
                          is_service_supplier_fn=None,
                          is_home_delivery_fn=None,
                          po_exists_fn=None,
-                         po_supplier_match_fn=None):
+                         po_supplier_match_fn=None,
+                         get_invoice_regions_fn=None):
     """Separa las facturas que requieren autorizacion de un superaprobador.
 
     - Si la diferencia no alcanza el primer umbral, la factura sigue normal.
@@ -1888,8 +1889,15 @@ def _split_pending_super(valid, allocation, receipt_bank_fn, rows, current_user,
             remaining.append(doc)
             continue
 
+        invoice_regions = []
+        if get_invoice_regions_fn is not None:
+            try:
+                invoice_regions = get_invoice_regions_fn(doc) or []
+            except Exception:
+                invoice_regions = []
         info = classify_super_approval(
-            rows, doc.get("nvfac_stot"), receipts, user=current_user
+            rows, doc.get("nvfac_stot"), receipts, user=current_user,
+            invoice_regions=invoice_regions,
         )
         if not info.get("requires_super_approval") or info.get("authorized"):
             remaining.append(doc)
@@ -2016,6 +2024,7 @@ def approve_documents(
     super_approvers_fn=None,
     mark_pending_super_fn=None,
     current_user=None,
+    get_invoice_regions_fn=None,
 ):
     """Aprueba en lote las facturas: un solo envio a BC con array.
 
@@ -2103,6 +2112,7 @@ def approve_documents(
         is_home_delivery_fn=is_home_delivery_fn,
         po_exists_fn=po_exists_fn,
         po_supplier_match_fn=po_supplier_match_fn,
+        get_invoice_regions_fn=get_invoice_regions_fn,
     )
 
     unregistrable = plan_unregistrable(docs, errors, force=force)

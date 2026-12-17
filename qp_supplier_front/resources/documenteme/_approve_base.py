@@ -1460,6 +1460,14 @@ def get_super_approvers():
     return RealMasterSetupSource(frappe_module=frappe).super_approvers()
 
 
+def get_invoice_regions(doc):
+    """Regiones de la factura segun sus OC -> sede -> region (modo real)."""
+    from qp_supplier_front.services.invoice_regions import (
+        resolve_invoice_regions,
+    )
+    return resolve_invoice_regions(doc or {})
+
+
 def _assign_supervisors(doc, supervisors):
     sync_line = doc.get("document_sync_line") or doc.get("nvfac_nume")
     if not sync_line or not supervisors:
@@ -1903,6 +1911,12 @@ def approve_documents_core(doc_names, send_request_fn=None, force=False,
         components.get("mark_pending_super_fn")
         or cb.get("mark_pending_super_fn")
     )
+    get_invoice_regions_fn = (
+        components.get("get_invoice_regions_fn")
+        or cb.get("get_invoice_regions_fn")
+    )
+    if get_invoice_regions_fn is None and data is None:
+        get_invoice_regions_fn = get_invoice_regions
     current_user = cb.get("current_user_fn", _session_user)()
     is_service_supplier_fn = None
     resolve_supplier_rule_fn = None
@@ -2000,6 +2014,7 @@ def approve_documents_core(doc_names, send_request_fn=None, force=False,
         super_approvers_fn=super_approvers_fn,
         mark_pending_super_fn=mark_pending_super_fn,
         current_user=current_user,
+        get_invoice_regions_fn=get_invoice_regions_fn,
     )
 
     on_batch_approved = components["on_batch_approved_fn"]

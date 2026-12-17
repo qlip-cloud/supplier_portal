@@ -64,5 +64,25 @@ class MemoryMasterSetupSource(object):
         from qp_supplier_front.infrastructure.adapters.master_setup_source import (
             super_approver_row,
         )
+        from qp_supplier_front.simulation.region_source import (
+            MemoryRegionSource,
+        )
+        from qp_supplier_front.uses_cases.documenteme.super_approval import (
+            TYPE_REGION,
+            expand_super_approver_rows,
+            normalize_tipo,
+        )
         rows = self._value("super_approvers") or []
-        return [super_approver_row(row) for row in rows]
+        raw_rows = [super_approver_row(row) for row in rows]
+        region_rows = [
+            row for row in raw_rows
+            if normalize_tipo(row.get("tipo")) == TYPE_REGION
+            and (row.get("region") or "").strip()
+        ]
+        if not region_rows:
+            return raw_rows
+        regions = [row.get("region") for row in region_rows]
+        managers = MemoryRegionSource(
+            self._store
+        ).managers_by_region(regions)
+        return expand_super_approver_rows(raw_rows, managers)
