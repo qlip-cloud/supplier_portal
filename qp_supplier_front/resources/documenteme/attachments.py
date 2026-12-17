@@ -22,6 +22,7 @@ import frappe
 from qp_supplier_front.resources.documenteme import runtime
 from qp_supplier_front.resources.response import handler as response
 from qp_supplier_front.services.documenteme_access import (
+    get_accessible_sync_line_names,
     get_assigned_sync_line_names,
     get_assigned_sync_lines_filters,
 )
@@ -47,9 +48,9 @@ def _clean(value):
 
 def _access_filters(doc_name, data=None):
     if data is not None:
-        assigned_fn = lambda user: get_assigned_sync_line_names(user, data=data)
+        assigned_fn = lambda user: get_accessible_sync_line_names(user, data=data)
     else:
-        assigned_fn = get_assigned_sync_line_names
+        assigned_fn = get_accessible_sync_line_names
     return get_assigned_sync_lines_filters(
         frappe.get_roles(), frappe.session.user, assigned_fn, {"name": doc_name}
     )
