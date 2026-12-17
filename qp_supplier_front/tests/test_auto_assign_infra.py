@@ -149,7 +149,7 @@ class TestGetOCContext(unittest.TestCase):
         frappe_mock = MagicMock()
         frappe_mock.db.exists.return_value = po_exists
         frappe_mock.db.get_value.return_value = values or (
-            "01", "BOG", "OC111"
+            "01", "BOG", "OC111", "U1", "Ana"
         )
         return frappe_mock
 
@@ -160,7 +160,12 @@ class TestGetOCContext(unittest.TestCase):
     def test_devuelve_contexto_cuando_cadena_coincide(self):
         frappe_mock = self._mock_frappe()
         ctx = self._run(frappe_mock, "OC111")
-        self.assertEqual(ctx, {"oc_type": "01", "headquarter": "BOG"})
+        self.assertEqual(ctx, {
+            "oc_type": "01",
+            "headquarter": "BOG",
+            "oc_user_id": "U1",
+            "oc_user_fullname": "Ana",
+        })
 
     def test_sin_oc_retorna_none(self):
         self.assertIsNone(self._run(self._mock_frappe(), None))
@@ -214,6 +219,7 @@ class TestLoadAssignmentRows(unittest.TestCase):
             "headquarter": "BOG",
             "oc_type": "01",
             "invoice_type": None,
+            "is_oc_user": None,
             "user_emails": ["a@x.com", "b@x.com"],
             "user_preferences": {"a@x.com": None, "b@x.com": None},
             "user_roles": [],
@@ -231,6 +237,7 @@ class TestLoadAssignmentRows(unittest.TestCase):
             "headquarter": "CAL",
             "oc_type": "03",
             "invoice_type": None,
+            "is_oc_user": None,
             "user_emails": [],
             "user_preferences": {},
             "user_roles": [],
@@ -249,6 +256,7 @@ class TestLoadAssignmentRows(unittest.TestCase):
             "headquarter": "BOG",
             "oc_type": "01",
             "invoice_type": None,
+            "is_oc_user": None,
             "user_emails": ["a@x.com", "b@x.com"],
             "user_preferences": {"a@x.com": None, "b@x.com": None},
             "user_roles": ["Alpla Compras", "Alpla Finanzas"],
@@ -266,6 +274,7 @@ class TestLoadAssignmentRows(unittest.TestCase):
             "headquarter": "CAL",
             "oc_type": "No aplica",
             "invoice_type": None,
+            "is_oc_user": None,
             "user_emails": [],
             "user_preferences": {},
             "user_roles": [],
@@ -496,7 +505,8 @@ if __name__ == "__main__":
 
 class TestReassignToOcGroup(unittest.TestCase):
 
-    def _run(self, oc_context, emails, users, orders="OC1"):
+    def _run(self, oc_context, emails, users, orders="OC1", plan=None,
+             homologated=None):
         line = MagicMock()
         line.assigned_to = "old@x.com"
         line.assigned_users = [type("Row", (), {"user": "old@x.com"})()]
@@ -505,10 +515,18 @@ class TestReassignToOcGroup(unittest.TestCase):
             {"document_sync_line": "SL1", "nvfac_orde": orders}
             if doctype == "qp_SP_DocumentDetail" else line
         )
+        plan = plan or {
+            "level": "specific",
+            "is_oc_user": False,
+            "emails": list(emails),
+            "sede": "BOG",
+            "oc_type": "01",
+        }
         with patch.object(infra, "frappe", frappe_mock), \
              patch.object(infra, "get_oc_context", return_value=oc_context), \
              patch.object(infra, "get_receipt_bank", return_value=[]), \
-             patch.object(infra, "get_assignee_emails", return_value=emails), \
+             patch.object(infra, "get_assignment_plan", return_value=plan), \
+             patch.object(infra, "resolve_oc_user_email", return_value=homologated), \
              patch.object(infra, "resolve_assignee_users", return_value=users):
             result = infra.reassign_to_oc_group("D1")
         return result, line
@@ -536,6 +554,26 @@ class TestReassignToOcGroup(unittest.TestCase):
         self.assertIsNone(line.assigned_to)
         line.set.assert_called_once_with("assigned_users", [])
         line.save.assert_called_once()
+
+    def test_usuario_de_oc_homologado_cuenta_para_limpiar(self):
+        plan = {"level": "specific", "is_oc_user": True, "emails": [],
+                "sede": "BOG", "oc_type": "01"}
+        result, line = self._run(
+            {"oc_type": "01", "headquarter": "BOG", "oc_user_id": "U1"},
+            [], ["ana@x.com"], plan=plan, homologated="ana@x.com")
+        self.assertTrue(result["reassigned"])
+        self.assertEqual(result["emails"], ["ana@x.com"])
+        self.assertEqual(result["users"], ["ana@x.com"])
+
+    def test_usuario_de_oc_no_homologado_usa_configurados(self):
+        plan = {"level": "specific", "is_oc_user": True,
+                "emails": ["config@x.com"], "sede": "BOG", "oc_type": "01"}
+        result, line = self._run(
+            {"oc_type": "01", "headquarter": "BOG", "oc_user_id": "U1"},
+            [], ["config@x.com"], plan=plan)
+        self.assertTrue(result["reassigned"])
+        self.assertEqual(result["emails"], ["config@x.com"])
+        self.assertEqual(result["users"], ["config@x.com"])
 
 
 class TestRunAutoAssignCashFlag(unittest.TestCase):

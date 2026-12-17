@@ -62,7 +62,10 @@ def _normalize_headquarter(value):
     """Normaliza headquarter a solo el codigo (descarta label tras \\n)."""
     if not value:
         return ""
-    return value.split("\n", 1)[0].strip()
+    value = value.split("\n", 1)[0].strip()
+    if value == NO_APLICA:
+        return ""
+    return value
 
 
 def _normalize_oc_type(value, oc_type_rows):
@@ -90,9 +93,8 @@ class qp_SP_AssignmentConfig(Document):
         if self.invoice_type not in INVOICE_TYPES:
             self.invoice_type = INVOICE_TYPE_ALL
 
-        # "No aplica": fila "sin OC y sin sede". Es un FALLBACK: se usa solo
-        # cuando la factura no tiene match especifico (sin OC, OC sin
-        # oc_type/sede, tipo desconocido o combinacion no configurada).
+        # "No aplica" en oc_type es el nivel general/global: aplica como
+        # fallback segun la jerarquia (sede -> general -> global).
         if self.oc_type == NO_APLICA:
             return
 
@@ -106,14 +108,10 @@ class qp_SP_AssignmentConfig(Document):
                 )
             return
 
+        # Fila general por sede: sede con oc_type vacio. Es un nivel de la
+        # jerarquia (aplica cuando no existe la fila especifica).
         if not self.oc_type:
-            frappe.throw("Debe indicar el tipo de OC para la configuracion")
+            return
 
         oc_type_rows = frappe.get_all("qp_SP_OCType", fields=["name", "oc_type"])
         self.oc_type = _normalize_oc_type(self.oc_type, oc_type_rows)
-
-        inventariable = frappe.db.get_value(
-            "qp_SP_OCType", {"name": self.oc_type}, "is_inventariable"
-        )
-        if inventariable and not self.headquarter:
-            frappe.throw("El tipo de OC inventariable requiere una sede")

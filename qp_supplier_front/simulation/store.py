@@ -38,7 +38,7 @@ def _match_value(value, operator, expected):
         try:
             left, right = float(value), float(expected)
         except (TypeError, ValueError):
-            return False
+            left, right = str(value), str(expected)
         return {
             ">": left > right,
             "<": left < right,

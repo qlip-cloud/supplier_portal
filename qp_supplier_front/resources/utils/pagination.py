@@ -16,14 +16,24 @@ from qp_supplier_front.services.documenteme_access import (
     is_sede_documenteme,
 )
 from qp_supplier_front.services.flow_config import get_sync_backend
+from qp_supplier_front.uses_cases.documenteme.revert_reject import (
+    can_revert_rejection,
+)
+from qp_supplier_front.uses_cases.documenteme.filter_sanitize import (
+    normalize_filters,
+)
+from qp_supplier_front.services.table_sorting import resolve_order_by
 
 @frappe.whitelist()
-def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by, filters = {}):
+def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by, filters = {}, sort_field=None, sort_dir=None):
     try:
         
         msg = "Los datos han sido paginados correctamente"
         
-        parsed_filters = json.loads(filters) if filters else {}
+        if doctype == "qp_SP_DocumentDetail":
+            parsed_filters = normalize_filters(filters)
+        else:
+            parsed_filters = json.loads(filters) if filters else {}
         can_super_approve = False
         
         if doctype == "qp_SP_DocumentDetail":
@@ -32,7 +42,10 @@ def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by,
             base_filters = get_assigned_sync_lines_filters(
                 frappe.get_roles(), frappe.session.user, get_assigned_sync_line_names, base_filters
             )
-            pagination = get_paginated_filtered(int(page), doctype, order_by, base_filters)
+            order_clause = resolve_order_by(doctype, sort_field, sort_dir)
+            pagination = get_paginated_filtered(
+                int(page), doctype, order_by, base_filters,
+                order_by_clause=order_clause)
             can_super_approve = can_super_approve_current_user()
 
             for doc in pagination:
@@ -97,6 +110,13 @@ def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by,
                     doc.get("nvfac_esta") == "V"
                     and is_processing(doc.get("name"))
                 )
+                doc["revertible_rejection"] = can_revert_rejection(
+                    doc.get("nvfac_esta"),
+                    doc.get("nvfac_ueve"),
+                    doc.get("qp_event_sequence"),
+                    doc.get("qp_is_event_completed"),
+                    False,
+                )
         else:
             pagination = get_paginated(int(page), doctype, supplier_id, order_by, parsed_filters)
             frappe.enqueue(f"qp_supplier_front.uses_cases.{key}.sync_by_supplier.handler", supplier_id=supplier_id, queue='long', is_async=True, timeout=14400, job_name=f"send sync {doctype} {supplier_id}")
@@ -107,12 +127,17 @@ def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by,
                     "can_reassign": can_reassign_documenteme(frappe.get_roles()),
                     "can_assign_bc": can_assign_bc_invoices(frappe.get_roles()),
                     "can_external_close": can_see_all_documenteme(frappe.get_roles()),
+                    "can_revert_rejection": can_see_all_documenteme(frappe.get_roles()),
+                    "can_revert_creation": can_see_all_documenteme(frappe.get_roles()),
                     "documenteme_backend": get_sync_backend(),
                     "can_super_approve": can_super_approve
                 })
         
         response(200,  msg, template)
         
+    except ValueError as error:
+        response(400, str(error))
+
     except Exception as error:
         
         msg = f"Error al paginar {doctype} para {supplier_id}: {str(error)}"
@@ -157,6 +182,8 @@ def render_row(doc_name):
                 "can_reassign": can_reassign_documenteme(frappe.get_roles()),
                 "can_assign_bc": can_assign_bc_invoices(frappe.get_roles()),
                 "can_external_close": can_see_all_documenteme(frappe.get_roles()),
+                "can_revert_rejection": can_see_all_documenteme(frappe.get_roles()),
+                "can_revert_creation": can_see_all_documenteme(frappe.get_roles()),
             },
         )
         response(200, "", html)

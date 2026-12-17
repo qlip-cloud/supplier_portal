@@ -47,6 +47,7 @@ def _real_bundle():
     """
     from qp_authorization.use_case.basic.authorize import send_request_status
     from qp_supplier_front.infrastructure.adapters import (
+        bc_reversal_adapter,
         documenteme_http_adapter,
         receipt_claim_adapter,
     )
@@ -71,6 +72,7 @@ def _real_bundle():
         "release_receipts_fn": receipt_claim_adapter.release_receipts,
         "has_claimed_receipts_fn": receipt_claim_adapter.has_claimed_receipts,
         "claimed_invoice_numbers_fn": receipt_claim_adapter.claimed_invoice_numbers,
+        "reversal_notifier_fn": bc_reversal_adapter.notify_reversal,
         "sync_persist": {
             "create_log": document_sync.create_sync_log,
             "create_lines": document_sync.create_sync_lines,
@@ -101,6 +103,15 @@ def _apply_simulated_confirmation(result):
         (result or {}).get("approved") or [],
         process_confirmation_fn=process,
     )
+
+
+def _simulated_reversal_notifier(doc, motive):
+    """Reversion BC en simulacion: placeholder que solo retorna.
+
+    Igual que en modo real, el aviso externo no existe todavia; el flujo de
+    reversion continua localmente.
+    """
+    return None
 
 
 def _simulated_bundle():
@@ -143,6 +154,7 @@ def _simulated_bundle():
             references_memory.memory_has_claimed_receipts),
         "claimed_invoice_numbers_fn": _bind(
             references_memory.memory_claimed_invoice_numbers),
+        "reversal_notifier_fn": _simulated_reversal_notifier,
         "approve_callbacks": {
             "current_user_fn": lambda: "Administrator",
             "get_docs_fn": _bind(documents_memory.memory_get_docs),

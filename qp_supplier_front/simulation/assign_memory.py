@@ -18,6 +18,7 @@ from qp_supplier_front.uses_cases.documenteme.auto_assign import (
     is_inventariable_oc_type,
     merge_user_preferences,
     resolve_assignee_emails,
+    resolve_assignment,
 )
 from qp_supplier_front.uses_cases.documenteme.notification_state import (
     is_pending_ueve,
@@ -96,6 +97,8 @@ def _oc_context(store, purchase_order_number):
     return {
         "oc_type": row.get("qp_oc_type"),
         "headquarter": row.get("qp_headquarter"),
+        "oc_user_id": row.get("qp_user_id"),
+        "oc_user_fullname": row.get("qp_user_fullname"),
     }
 
 
@@ -137,7 +140,7 @@ def _load_assignment_rows(store, oc_type_records=None):
             "qp_SP_OCType", fields=["name", "oc_type"])
     configs = store.query(
         "qp_SP_AssignmentConfig",
-        fields=["name", "headquarter", "oc_type", "invoice_type"],
+        fields=["name", "headquarter", "oc_type", "invoice_type", "is_oc_user"],
     )
     rows = []
     for config in (configs or []):
@@ -157,6 +160,7 @@ def _load_assignment_rows(store, oc_type_records=None):
             "headquarter": _normalize_headquarter(config.get("headquarter")),
             "oc_type": _normalize_oc_type(config.get("oc_type"), oc_type_records),
             "invoice_type": config.get("invoice_type"),
+            "is_oc_user": config.get("is_oc_user"),
             "user_emails": [row.get("user_email") for row in child_rows],
             "user_preferences": merge_user_preferences(child_rows),
             "user_roles": [row.get("role") for row in role_rows],
@@ -186,6 +190,92 @@ def _assignee_emails(store, oc_type, headquarter, has_receipt=None,
         roles_to_users_fn=lambda roles: _role_users(store, roles),
         has_receipt=has_receipt,
         invoice_type=invoice_type)
+
+
+def _assignment_plan(store, oc_type, headquarter, has_receipt=None,
+                     invoice_type=None):
+    oc_type_records = store.query(
+        "qp_SP_OCType", fields=["name", "oc_type", "is_inventariable"])
+    oc_type_rows = [
+        {"oc_type": row.get("name"),
+         "is_inventariable": row.get("is_inventariable")}
+        for row in (oc_type_records or [])
+        if row.get("name")
+    ]
+
+    if (is_inventariable_oc_type(oc_type, oc_type_rows)
+            and headquarter
+            and not store.exists("qp_md_headquarter", headquarter)):
+        return {
+            "level": None, "is_oc_user": False, "emails": [],
+            "has_configured_users": False, "sede": None, "oc_type": None,
+        }
+
+    assignment_rows = _load_assignment_rows(store, oc_type_records)
+    return resolve_assignment(
+        oc_type, headquarter, oc_type_rows, assignment_rows,
+        roles_to_users_fn=lambda roles: _role_users(store, roles),
+        has_receipt=has_receipt,
+        invoice_type=invoice_type)
+
+
+def _oc_user_state(store, oc_user_id):
+    user_id = (oc_user_id or "").strip()
+    if not user_id:
+        return {
+            "user_id": "", "email": None, "homologated": False,
+            "registered": False, "enabled": False,
+        }
+    rows = store.query(
+        "qp_SP_OCUserHomologation",
+        filters={"user_id": user_id},
+        fields=["user"],
+        limit=1,
+    )
+    if not rows:
+        return {
+            "user_id": user_id, "email": None, "homologated": False,
+            "registered": False, "enabled": False,
+        }
+    email = rows[0].get("user")
+    if not email:
+        return {
+            "user_id": user_id, "email": None, "homologated": False,
+            "registered": False, "enabled": False,
+        }
+    registered = bool(store.exists("User", email))
+    enabled = bool(
+        registered and store.get_value("User", email, "enabled"))
+    return {
+        "user_id": user_id, "email": email, "homologated": True,
+        "registered": registered, "enabled": enabled,
+    }
+
+
+def _assignment_alert(store, detail_name, message, alert_type="ErrorUrgente"):
+    if not detail_name:
+        return
+    existing = store.query(
+        "qp_SP_Alert",
+        filters={
+            "parent": detail_name,
+            "status": "Abierta",
+            "alert_message": message,
+        },
+        limit=1,
+    )
+    if existing:
+        return
+    from datetime import datetime
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    store.insert("qp_SP_Alert", {
+        "parent": detail_name,
+        "alert_message": message,
+        "alert_type": alert_type,
+        "status": "Abierta",
+        "alert_date": now,
+        "creation": now,
+    })
 
 
 def _assignee_users(store, emails):
@@ -239,6 +329,12 @@ def run_auto_assign(store, doc_names=None):
         resolve_emails_fn=lambda oc_type, hq, has_receipt=None, invoice_type=None: _assignee_emails(
             store, oc_type, hq, has_receipt=has_receipt,
             invoice_type=invoice_type),
+        resolve_assignment_fn=lambda oc_type, hq, has_receipt=None, invoice_type=None: _assignment_plan(
+            store, oc_type, hq, has_receipt=has_receipt,
+            invoice_type=invoice_type),
+        resolve_oc_user_fn=lambda user_id: _oc_user_state(store, user_id),
+        add_alert_fn=lambda detail, message, alert_type: _assignment_alert(
+            store, detail, message, alert_type),
         resolve_users_fn=lambda emails: _assignee_users(store, emails),
         add_assignees_fn=lambda line, users: _add_assignees(
             store, line, users),

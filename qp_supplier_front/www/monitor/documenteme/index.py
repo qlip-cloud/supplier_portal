@@ -6,7 +6,7 @@ import frappe
 no_cache = 1
 
 from qp_supplier_front.services.pagination import get_paginated_filtered
-from qp_supplier_front.services.get_data import has_recent_news, get_has_dispatch_permission
+from qp_supplier_front.services.get_data import has_recent_news
 from qp_supplier_front.services.role_resolver import get_active_role
 from qp_supplier_front.services.enrich_document_list import enrich_document_list
 from qp_supplier_front.services.auto_approve_state import is_processing
@@ -41,10 +41,10 @@ def get_context(context):
     context.no_cache = True
 
     context.simulation_mode = runtime.is_simulation_enabled()
-    query_params = frappe.request.args
-    supplier_id = query_params.get("supplier")
-    context.supplier_id = supplier_id
-    context.has_dispatch_permission = get_has_dispatch_permission(supplier_id)
+    # Documenteme no tiene contexto de proveedor (`?supplier=`): el filtro es
+    # el campo NIT de la barra de filtros.
+    context.supplier_id = None
+    context.has_dispatch_permission = False
     context.has_recent_news = has_recent_news()
     context.show_result = True
     context.is_monitor_view = True
@@ -65,6 +65,12 @@ def get_context(context):
     # Cerrar/reabrir externamente: solo Administrador Documenteme y
     # Administrator (Administrador Sede/Compras quedan fuera).
     context.can_external_close = context.can_see_all
+    # Revertir un rechazo que no viajo a documenteme: misma vision total que
+    # el cierre externo (Administrador Documenteme / Administrator).
+    context.can_revert_rejection = context.can_see_all
+    # Revertir una creacion en BC (BCC -> E): misma vision total que el cierre
+    # externo (Administrador Documenteme / Administrator).
+    context.can_revert_creation = context.can_see_all
     context.documenteme_backend = get_sync_backend()
 
     bundle = runtime.resolve()
@@ -80,9 +86,6 @@ def get_context(context):
     date_key = "nvfac_fech"
 
     filters = {}
-    if supplier_id:
-        filters["nvpro_ndoc"] = supplier_id
-
     filters = get_assigned_sync_lines_filters(
         user_roles, frappe.session.user,
         lambda user: get_assigned_sync_line_names(user, data=data),
