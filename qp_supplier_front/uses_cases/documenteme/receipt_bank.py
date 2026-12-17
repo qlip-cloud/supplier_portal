@@ -154,14 +154,8 @@ def _exact_subset(receipts, invoice_total, epsilon, max_matches, node_budget):
     return found[0]
 
 
-def solve_receipt_bank(invoice_total, receipts, epsilon):
-    """Resuelve la combinacion exacta de recepciones para una factura.
-
-    Ignora las recepciones ya consumidas y busca primero con la acumulacion
-    cronologica O(n) y, si no hay coincidencia, con un subset-sum DFS acotado.
-
-    Retorna la lista de receipts que suman invoice_total (epsilon) o None.
-    """
+def _solve_with_epsilon(invoice_total, receipts, epsilon):
+    """Busca una combinacion de recepciones con una tolerancia dada."""
     bank = unconsumed_receipts(receipts)
     if not bank:
         return None
@@ -177,6 +171,25 @@ def solve_receipt_bank(invoice_total, receipts, epsilon):
         NODE_BUDGET,
     )
     return exact if exact else None
+
+
+def solve_receipt_bank(invoice_total, receipts, epsilon, fallback_epsilon=None):
+    """Resuelve la combinacion de recepciones para una factura.
+
+    Ignora las recepciones ya consumidas y busca primero con la acumulacion
+    cronologica O(n) y, si no hay coincidencia, con un subset-sum DFS acotado.
+    Siempre intenta primero la tolerancia exacta (`epsilon`); solo si no hay
+    coincidencia y `fallback_epsilon` es mayor, reintenta con el margen
+    extendido (simetrico +/-).
+
+    Retorna la lista de receipts que suman invoice_total o None.
+    """
+    matched = _solve_with_epsilon(invoice_total, receipts, epsilon)
+    if matched is not None:
+        return matched
+    if fallback_epsilon is not None and fallback_epsilon > epsilon:
+        return _solve_with_epsilon(invoice_total, receipts, fallback_epsilon)
+    return None
 
 
 def _collect_matches(invoice_total, receipts, epsilon, max_matches, budget):
@@ -213,13 +226,17 @@ def _without(receipts, matched):
     return [r for r in receipts if r.get("name") not in used]
 
 
-def _greedy_by_arrival(invoices, receipts, epsilon, max_matches_per_invoice):
-    """Degradacion: asigna por orden de llegada con solve_receipt_bank."""
+def _greedy_by_arrival(invoices, receipts, epsilon, max_matches_per_invoice,
+                       epsilon_fn=None):
+    """Degradacion: asigna por orden de llegada con la tolerancia de cada factura."""
     allocation = {}
     remaining = list(receipts)
     for invoice in invoices:
+        eps = epsilon_fn(invoice) if epsilon_fn is not None else epsilon
+        if eps is None:
+            continue
         total = _to_float(invoice.get("nvfac_stot"))
-        matched = solve_receipt_bank(total, remaining, epsilon)
+        matched = _solve_with_epsilon(total, remaining, eps)
         if matched is None:
             continue
         allocation[invoice.get("nvfac_nume")] = matched
@@ -227,7 +244,8 @@ def _greedy_by_arrival(invoices, receipts, epsilon, max_matches_per_invoice):
     return allocation
 
 
-def _pack_exact(invoices, receipts, epsilon, max_matches_per_invoice, node_budget):
+def _pack_exact(invoices, receipts, epsilon, max_matches_per_invoice, node_budget,
+                epsilon_fn=None):
     """Small set-packing: maximiza facturas completadas con busqueda acotada."""
     budget = {"left": node_budget}
     best = {"allocation": {}, "count": -1}
@@ -248,9 +266,12 @@ def _pack_exact(invoices, receipts, epsilon, max_matches_per_invoice, node_budge
         search(index + 1, remaining, allocation)
 
         invoice = invoices[index]
+        eps = epsilon_fn(invoice) if epsilon_fn is not None else epsilon
+        if eps is None:
+            return
         total = _to_float(invoice.get("nvfac_stot"))
         matches = _collect_matches(
-            total, remaining, epsilon, max_matches_per_invoice, budget
+            total, remaining, eps, max_matches_per_invoice, budget
         )
         for matched in matches:
             if budget["left"] <= 0:
@@ -263,8 +284,33 @@ def _pack_exact(invoices, receipts, epsilon, max_matches_per_invoice, node_budge
     return best["allocation"]
 
 
-def pack_oc_group(invoices, receipts, epsilon, max_invoices, max_matches_per_invoice):
+def _pack_phase(invoices, ordered, epsilon, max_invoices,
+                max_matches_per_invoice, epsilon_fn=None):
+    if len(invoices) > max_invoices:
+        return _greedy_by_arrival(
+            invoices, ordered, epsilon, max_matches_per_invoice,
+            epsilon_fn=epsilon_fn,
+        )
+    packed = _pack_exact(
+        invoices, ordered, epsilon, max_matches_per_invoice, NODE_BUDGET,
+        epsilon_fn=epsilon_fn,
+    )
+    if packed:
+        return packed
+    return _greedy_by_arrival(
+        invoices, ordered, epsilon, max_matches_per_invoice,
+        epsilon_fn=epsilon_fn,
+    )
+
+
+def pack_oc_group(invoices, receipts, epsilon, max_invoices, max_matches_per_invoice,
+                  fallback_epsilon_fn=None):
     """Asigna recepciones a las facturas de una orden de compra.
+
+    Primero intenta todos los matches exactos posibles (tolerancia `epsilon`).
+    Si se recibe `fallback_epsilon_fn` (callable factura -> tolerancia
+    extendida o None), las facturas que quedaron sin match exacto y los
+    recibos sobrantes se intentan con el margen extendido por factura.
 
     Retorna un dict {nvfac_nume: [receipts]} que maximiza la cantidad de
     facturas completadas. Degrada a greedy por orden de llegada cuando el
@@ -274,10 +320,52 @@ def pack_oc_group(invoices, receipts, epsilon, max_invoices, max_matches_per_inv
     ordered = _sort_by_date_name(bank)
     if not invoices or not ordered:
         return {}
-    if len(invoices) > max_invoices:
-        return _greedy_by_arrival(invoices, ordered, epsilon, max_matches_per_invoice)
-
-    exact = _pack_exact(invoices, ordered, epsilon, max_matches_per_invoice, NODE_BUDGET)
-    if exact:
+    exact = _pack_phase(
+        invoices, ordered, epsilon, max_invoices, max_matches_per_invoice
+    )
+    if fallback_epsilon_fn is None:
         return exact
-    return _greedy_by_arrival(invoices, ordered, epsilon, max_matches_per_invoice)
+
+    used_names = set()
+    for matched in exact.values():
+        for receipt in (matched or []):
+            used_names.add(receipt.get("name"))
+    remaining_receipts = [
+        receipt for receipt in ordered if receipt.get("name") not in used_names
+    ]
+    remaining_invoices = [
+        invoice for invoice in invoices
+        if invoice.get("nvfac_nume") not in exact
+    ]
+    if not remaining_receipts or not remaining_invoices:
+        return exact
+
+    eps_by_name = {}
+    for invoice in remaining_invoices:
+        name = invoice.get("nvfac_nume")
+        try:
+            eps = fallback_epsilon_fn(invoice)
+        except Exception:
+            eps = None
+        if eps is not None and eps > epsilon:
+            eps_by_name[name] = eps
+    target_invoices = [
+        invoice for invoice in remaining_invoices
+        if invoice.get("nvfac_nume") in eps_by_name
+    ]
+    if not target_invoices:
+        return exact
+
+    fallback = _pack_phase(
+        target_invoices,
+        remaining_receipts,
+        epsilon,
+        max_invoices,
+        max_matches_per_invoice,
+        epsilon_fn=lambda invoice: eps_by_name.get(invoice.get("nvfac_nume")),
+    )
+    if not fallback:
+        return exact
+    merged = dict(exact)
+    merged.update(fallback)
+    return merged

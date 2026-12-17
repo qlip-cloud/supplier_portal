@@ -230,9 +230,22 @@ def evaluate_purchase_invoice(purchase_invoice_name):
 
     resolve_rule_fn = callbacks.get("resolve_rule_fn")
 
+    from qp_supplier_front.infrastructure.adapters.approval_margin_adapter import (
+        ApprovalMarginResolver,
+    )
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        MARGIN_SCOPE_COLLECTION,
+    )
+    margin_resolver = ApprovalMarginResolver(
+        scope=MARGIN_SCOPE_COLLECTION,
+        data=components.get("data"),
+        frappe_module=frappe,
+    )
+
     warnings = mapping.collect_validation_violations(
         [doc], po_exists_fn, receipt_bank_fn,
         resolve_rule_fn=resolve_rule_fn,
+        margin_fn=margin_resolver.epsilon_for,
     )
 
     if warnings:

@@ -16,6 +16,9 @@ from qp_supplier_front.uses_cases.documenteme.approve import (
     approve_documents,
     make_invoice_builder,
 )
+from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
+    DEFAULT_EPSILON,
+)
 
 
 def approve_collection_invoices(
@@ -37,6 +40,8 @@ def approve_collection_invoices(
     force=False,
     resolve_rule_fn=None,
     build_invoice_fn=None,
+    epsilon=DEFAULT_EPSILON,
+    margin_fn=None,
 ):
     """Aprueba en lote las facturas de cuentas de cobro contra BC.
 
@@ -73,4 +78,6 @@ def approve_collection_invoices(
         force=force,
         resolve_rule_fn=resolve_rule_fn,
         build_invoice_fn=build_invoice_fn,
+        epsilon=epsilon,
+        margin_fn=margin_fn,
     )

@@ -378,11 +378,13 @@ def _dedupe(items):
     return unique
 
 
-def should_auto_assign(invoice, receipt_bank=None, epsilon=DEFAULT_EPSILON):
+def should_auto_assign(invoice, receipt_bank=None, epsilon=DEFAULT_EPSILON,
+                       margin_epsilon=None):
     """True si la factura debe asignarse automaticamente.
 
     Una factura con orden de compra se asigna cuando no esta cubierta por
-    una combinacion exacta de recepciones no consumidas. Si las recepciones
+    una combinacion de recepciones no consumidas (intento exacto y, si
+    corresponde, margen extendido configurado). Si las recepciones
     de su OC ya fueron consumidas por otra factura aprobada, el banco no
     tendra combinacion exacta y la factura quedara para asignacion.
     """
@@ -392,7 +394,8 @@ def should_auto_assign(invoice, receipt_bank=None, epsilon=DEFAULT_EPSILON):
     if not (in_queue and not_assigned and has_purchase_order):
         return False
     return solve_receipt_bank(
-        invoice.get("nvfac_stot") or 0, receipt_bank or [], epsilon
+        invoice.get("nvfac_stot") or 0, receipt_bank or [], epsilon,
+        fallback_epsilon=margin_epsilon,
     ) is None
 
 
@@ -590,6 +593,7 @@ def auto_assign(
     is_service_supplier_fn=None,
     epsilon=DEFAULT_EPSILON,
     po_supplier_match_fn=None,
+    margin_fn=None,
     assign_without_po=False,
     mark_pending_oc_fn=None,
     assign_when_no_action=None,
@@ -676,8 +680,16 @@ def auto_assign(
         elif pending_without_po:
             if not should_assign_no_po:
                 continue
-        elif not should_auto_assign(invoice, bank, epsilon):
-            continue
+        else:
+            margin_epsilon = None
+            if margin_fn is not None:
+                try:
+                    margin_epsilon = margin_fn(invoice)
+                except Exception:
+                    margin_epsilon = None
+            if not should_auto_assign(
+                    invoice, bank, epsilon, margin_epsilon=margin_epsilon):
+                continue
 
         detail_name = invoice.get("name")
         if pending_without_po:

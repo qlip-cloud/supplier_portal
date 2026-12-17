@@ -292,11 +292,21 @@ def _get_service_supplier_registrable_warnings(doc, po_exists_fn, receipts_total
     return []
 
 
+def _margin_epsilon(doc, margin_fn):
+    """Tolerancia extendida para `doc` (o None si no aplica)."""
+    if margin_fn is None:
+        return None
+    try:
+        return margin_fn(doc)
+    except Exception:
+        return None
+
+
 def get_registrable_warnings(doc, po_exists_fn, receipt_bank_fn, resolve_rule_fn=None,
                              is_service_supplier_fn=None, resolve_supplier_rule_fn=None,
                              epsilon=DEFAULT_EPSILON, po_supplier_match_fn=None,
                              is_home_delivery_fn=None,
-                             cash_without_po_blocks=False):
+                             cash_without_po_blocks=False, margin_fn=None):
     """Retorna todas las violaciones que impedirian la aprobacion automatica.
 
     Devuelve una lista de mensajes (una por regla incumplida) para la regla
@@ -356,7 +366,9 @@ def get_registrable_warnings(doc, po_exists_fn, receipt_bank_fn, resolve_rule_fn
         return [_no_receipts_warning(purchase_order)]
 
     invoice_total = doc.get("nvfac_stot") or 0
-    if solve_receipt_bank(invoice_total, bank, epsilon) is None:
+    if solve_receipt_bank(
+            invoice_total, bank, epsilon,
+            fallback_epsilon=_margin_epsilon(doc, margin_fn)) is None:
         return [_no_match_warning(invoice_total)]
 
     return []
@@ -366,7 +378,7 @@ def validate_registrable(doc, po_exists_fn, receipt_bank_fn, resolve_rule_fn=Non
                          is_service_supplier_fn=None, resolve_supplier_rule_fn=None,
                          epsilon=DEFAULT_EPSILON, po_supplier_match_fn=None,
                          is_home_delivery_fn=None,
-                         cash_without_po_blocks=False):
+                         cash_without_po_blocks=False, margin_fn=None):
     """Valida la regla factura - orden - recepcion + montos.
 
     Retorna (ok, error).
@@ -395,6 +407,7 @@ def validate_registrable(doc, po_exists_fn, receipt_bank_fn, resolve_rule_fn=Non
         po_supplier_match_fn=po_supplier_match_fn,
         is_home_delivery_fn=is_home_delivery_fn,
         cash_without_po_blocks=cash_without_po_blocks,
+        margin_fn=margin_fn,
     )
     first_warning = warnings[0] if warnings else ""
     if first_warning:
@@ -423,7 +436,7 @@ def collect_registrable_violations(docs, po_exists_fn, receipt_bank_fn, resolve_
                                    epsilon=DEFAULT_EPSILON, skip_credit=False,
                                    po_supplier_match_fn=None,
                                    is_home_delivery_fn=None,
-                                   cash_without_po_blocks=False):
+                                   cash_without_po_blocks=False, margin_fn=None):
     """Acumula todas las violaciones de aprobacion automatica por factura.
 
     Retorna una lista de dicts {"nvfac_nume", "violations": [mensaje, ...]}
@@ -452,6 +465,7 @@ def collect_registrable_violations(docs, po_exists_fn, receipt_bank_fn, resolve_
             po_supplier_match_fn=po_supplier_match_fn,
             is_home_delivery_fn=is_home_delivery_fn,
             cash_without_po_blocks=cash_without_po_blocks,
+            margin_fn=margin_fn,
         )
         if warnings:
             violations.append({
@@ -465,7 +479,7 @@ def collect_selection_violations(docs, po_exists_fn, receipt_bank_fn,
                                  oc_invoice_count_fn, epsilon=DEFAULT_EPSILON,
                                  is_service_supplier_fn=None,
                                  po_supplier_match_fn=None,
-                                 is_home_delivery_fn=None):
+                                 is_home_delivery_fn=None, margin_fn=None):
     """Violaciones de la regla de SELECCION manual para facturas de credito.
 
     La aprobacion manual de una factura de credito con OC que tiene
@@ -508,7 +522,8 @@ def collect_selection_violations(docs, po_exists_fn, receipt_bank_fn,
                 invoice_total,
             )
             violation = _selection_floor_violation(
-                invoice_number, invoice_total, selected_total, epsilon
+                invoice_number, invoice_total, selected_total, epsilon,
+                margin_epsilon=_margin_epsilon(doc, margin_fn),
             )
             if violation:
                 violations.append(violation)
@@ -529,7 +544,8 @@ def collect_selection_violations(docs, po_exists_fn, receipt_bank_fn,
                 bank, [available[0].get("name")], invoice_total
             )
             violation = _selection_floor_violation(
-                invoice_number, invoice_total, single_total, epsilon
+                invoice_number, invoice_total, single_total, epsilon,
+                margin_epsilon=_margin_epsilon(doc, margin_fn),
             )
             if violation:
                 violations.append(violation)
@@ -543,14 +559,16 @@ def collect_selection_violations(docs, po_exists_fn, receipt_bank_fn,
 
 
 def _selection_floor_violation(invoice_number, invoice_total, selected_total,
-                               epsilon):
+                               epsilon, margin_epsilon=None):
     """Advertencia de la seleccion segun como se compara con el total.
 
     Tanto la seleccion por debajo (parcial) como la que excede son forceables
     (los recibos son indivisibles; el usuario confirma y se envia completo).
     Exacto -> sin violacion.
     """
-    classification = classify_selection(invoice_total, selected_total, epsilon)
+    classification = classify_selection(
+        invoice_total, selected_total, epsilon, margin_epsilon=margin_epsilon
+    )
     if classification == "excede":
         return {
             "nvfac_nume": invoice_number,
@@ -574,7 +592,7 @@ def validate_registrables(docs, po_exists_fn, receipt_bank_fn, resolve_rule_fn=N
                           is_service_supplier_fn=None, resolve_supplier_rule_fn=None,
                           epsilon=DEFAULT_EPSILON, po_supplier_match_fn=None,
                           is_home_delivery_fn=None,
-                          cash_without_po_blocks=False):
+                          cash_without_po_blocks=False, margin_fn=None):
     valid = []
     errors = []
     for doc in (docs or []):
@@ -586,6 +604,7 @@ def validate_registrables(docs, po_exists_fn, receipt_bank_fn, resolve_rule_fn=N
             po_supplier_match_fn=po_supplier_match_fn,
             is_home_delivery_fn=is_home_delivery_fn,
             cash_without_po_blocks=cash_without_po_blocks,
+            margin_fn=margin_fn,
         )
         if ok:
             valid.append(doc)
@@ -1491,7 +1510,7 @@ def _pool_receipts(receipt_bank_fn, orders):
 def _allocate_registrables(docs, po_exists_fn, receipt_bank_fn, epsilon, resolve_rule_fn=None,
                            is_service_supplier_fn=None, resolve_supplier_rule_fn=None,
                            po_supplier_match_fn=None, is_home_delivery_fn=None,
-                           cash_without_po_blocks=False):
+                           cash_without_po_blocks=False, margin_fn=None):
     """Valida y asigna el banco de recepciones por orden de compra.
 
     Separa las facturas de CONTADO (sin banco) y agrupa las de credito por
@@ -1602,12 +1621,17 @@ def _allocate_registrables(docs, po_exists_fn, receipt_bank_fn, epsilon, resolve
                     "error": _no_receipts_warning(", ".join(orders)),
                 })
             continue
+        fallback_epsilon_fn = (
+            (lambda invoice: _margin_epsilon(invoice, margin_fn))
+            if margin_fn is not None else None
+        )
         packed = pack_oc_group(
             group,
             bank,
             epsilon,
             MAX_INVOICES_PER_OC_GROUP,
             MAX_MATCHES_PER_INVOICE,
+            fallback_epsilon_fn=fallback_epsilon_fn,
         )
         for doc in group:
             matched = packed.get(doc.get("nvfac_nume"))
@@ -1644,7 +1668,7 @@ def _allocate_selected(docs, selected_receipts, receipt_bank_fn, epsilon,
                        resolve_supplier_rule_fn=None,
                        po_supplier_match_fn=None,
                        is_home_delivery_fn=None,
-                       cash_without_po_blocks=False):
+                       cash_without_po_blocks=False, margin_fn=None):
     """Valida la seleccion manual de recepciones por factura.
 
     A diferencia de _allocate_registrables, NO re-runnea pack_oc_group: la
@@ -1762,7 +1786,8 @@ def _allocate_selected(docs, selected_receipts, receipt_bank_fn, epsilon,
             bank, doc.get("nvfac_nume")
         )
         ok, error, classification = validate_apply(
-            doc, receipt_names, bank, epsilon
+            doc, receipt_names, bank, epsilon,
+            margin_epsilon=_margin_epsilon(doc, margin_fn),
         )
         if not ok:
             errors.append({
@@ -2016,6 +2041,7 @@ def approve_documents(
     super_approvers_fn=None,
     mark_pending_super_fn=None,
     current_user=None,
+    margin_fn=None,
 ):
     """Aprueba en lote las facturas: un solo envio a BC con array.
 
@@ -2070,6 +2096,7 @@ def approve_documents(
             po_supplier_match_fn=po_supplier_match_fn,
             is_home_delivery_fn=is_home_delivery_fn,
             cash_without_po_blocks=cash_without_po_blocks,
+            margin_fn=margin_fn,
         )
     elif force:
         valid, errors = _split_by_blockers(docs)
@@ -2083,6 +2110,7 @@ def approve_documents(
             po_supplier_match_fn=po_supplier_match_fn,
             is_home_delivery_fn=is_home_delivery_fn,
             cash_without_po_blocks=cash_without_po_blocks,
+            margin_fn=margin_fn,
         )
     else:
         valid, errors = validate_registrables(
@@ -2093,6 +2121,7 @@ def approve_documents(
             po_supplier_match_fn=po_supplier_match_fn,
             is_home_delivery_fn=is_home_delivery_fn,
             cash_without_po_blocks=cash_without_po_blocks,
+            margin_fn=margin_fn,
         )
         allocation = {}
 
