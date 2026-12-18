@@ -101,3 +101,4 @@ analiza este primer contexto"
 145	DAVITA SAN MARCOS	Kaizen
 146	DAVITA COATI	Orión
 147	DAVITA REPUESTOS CHAPINERO	Pivot"
+- L7: `seed_regions_and_sedes` aplicado en `davita.qa` (commit `972638d`): 5 regiones creadas (`ORION`, `KAIROS`, `KAIZEN`, `DIMEX`, `PIVOT`), 46 sedes vinculadas (101-117, 119-147), sede 147 creada; sede 118 queda sin region porque no esta en la tabla. Gerentes de region vacios. La tabla `qp_SP_Region`/`qp_SP_RegionUser` y la columna `region` ya existen en la DB del sitio.
