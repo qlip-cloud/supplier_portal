@@ -29,6 +29,7 @@
   "section_break_backend_simulation",
   "documenteme_backend",
   "documenteme_simulation",
+  "documenteme_bank_mode",
   "documenteme_block_new_invoice_fetch",
   "collection_invoices_simulation",
   "section_break_super_approval",
@@ -203,6 +204,14 @@
    "permlevel": 1
   },
   {
+   "default": "Por Recepcion",
+   "fieldname": "documenteme_bank_mode",
+   "fieldtype": "Select",
+   "label": "Modo de banco de recepciones",
+   "description": "Por Recepcion: la factura se respalda con recibos completos por monto. Por Producto: se asignan y envian solo los productos (cantidad y precio) que la factura factura; requiere homologacion activa del proveedor (GP hoy; BC en cuanto cargue su homologacion).",
+   "options": "Por Recepcion\nPor Producto"
+  },
+  {
    "default": "0",
    "fieldname": "documenteme_block_new_invoice_fetch",
    "fieldtype": "Check",
@@ -312,7 +321,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-18 17:08:03.000000",
+ "modified": "2026-12-18 17:20:28.000000",
  "modified_by": "Administrator",
  "module": "Qp Supplier Front",
  "name": "qp_SP_MasterSetup",
