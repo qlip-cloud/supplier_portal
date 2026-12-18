@@ -59,6 +59,7 @@
  "fields": [
   {
    "collapsible": 1,
+   "collapsible_depends_on": "eval:1",
    "fieldname": "section_break_sync",
    "fieldtype": "Section Break",
    "label": "Sincronización"
@@ -98,6 +99,7 @@
   },
   {
    "collapsible": 1,
+   "collapsible_depends_on": "eval:1",
    "fieldname": "section_break_purchase_order",
    "fieldtype": "Section Break",
    "label": "\u00d3rdenes de compra"
@@ -128,6 +130,7 @@
   },
   {
    "collapsible": 1,
+   "collapsible_depends_on": "eval:1",
    "fieldname": "section_break_auto_reject",
    "fieldtype": "Section Break",
    "label": "Rechazo autom\u00e1tico"
@@ -166,6 +169,7 @@
   },
   {
    "collapsible": 1,
+   "collapsible_depends_on": "eval:1",
    "fieldname": "section_break_auto_approve",
    "fieldtype": "Section Break",
    "label": "Aprobaci\u00f3n autom\u00e1tica"
@@ -211,6 +215,7 @@
   },
   {
    "collapsible": 1,
+   "collapsible_depends_on": "eval:1",
    "fieldname": "section_break_backend_simulation",
    "fieldtype": "Section Break",
    "label": "Backend y simulaci\u00f3n"
@@ -261,6 +266,7 @@
   },
   {
    "collapsible": 1,
+   "collapsible_depends_on": "eval:1",
    "fieldname": "section_break_super_approval",
    "fieldtype": "Section Break",
    "label": "Super aprobadores"
@@ -274,6 +280,7 @@
   },
   {
    "collapsible": 1,
+   "collapsible_depends_on": "eval:1",
    "fieldname": "section_break_delivery",
    "fieldtype": "Section Break",
    "label": "Productos de delivery"
@@ -287,6 +294,7 @@
   },
   {
    "collapsible": 1,
+   "collapsible_depends_on": "eval:1",
    "fieldname": "section_break_assignment",
    "fieldtype": "Section Break",
    "label": "Asignaci\u00f3n"
@@ -312,6 +320,7 @@
   },
   {
    "collapsible": 1,
+   "collapsible_depends_on": "eval:1",
    "fieldname": "section_break_redirect",
    "fieldtype": "Section Break",
    "label": "Redirecci\u00f3n"
@@ -338,6 +347,7 @@
   },
   {
    "collapsible": 1,
+   "collapsible_depends_on": "eval:1",
    "fieldname": "section_break_terms",
    "fieldtype": "Section Break",
    "label": "T\u00e9rminos y Condiciones"
@@ -366,7 +376,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-18 17:24:25.000000",
+ "modified": "2026-12-18 17:29:01.000000",
  "modified_by": "Administrator",
  "module": "Qp Supplier Front",
  "name": "qp_SP_MasterSetup",
