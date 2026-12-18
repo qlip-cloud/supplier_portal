@@ -15,6 +15,7 @@ from io import BytesIO
 from qp_supplier_front.services.auto_approve_state import is_processing
 from qp_supplier_front.services.documenteme_access import (
     can_see_all_documenteme,
+    get_accessible_sync_line_names,
     get_assigned_sync_line_names,
     get_assigned_sync_lines_filters,
 )
@@ -92,8 +93,8 @@ def _get_all(data, doctype, filters=None, fields=None, pluck=None,
 
 def _assigned_names_fn(data):
     if data is None:
-        return get_assigned_sync_line_names
-    return lambda user: get_assigned_sync_line_names(user, data=data)
+        return get_accessible_sync_line_names
+    return lambda user: get_accessible_sync_line_names(user, data=data)
 
 
 def _arrived_final_map(data, line_names):

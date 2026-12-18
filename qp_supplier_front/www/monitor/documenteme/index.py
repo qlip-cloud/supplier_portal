@@ -15,7 +15,7 @@ from qp_supplier_front.services.documenteme_access import (
     can_reassign_documenteme,
     can_see_all_documenteme,
     get_assigned_sync_lines_filters,
-    get_assigned_sync_line_names,
+    get_accessible_sync_line_names,
     is_configured_super_approver,
     is_sede_documenteme,
 )
@@ -88,7 +88,7 @@ def get_context(context):
     filters = {}
     filters = get_assigned_sync_lines_filters(
         user_roles, frappe.session.user,
-        lambda user: get_assigned_sync_line_names(user, data=data),
+        lambda user: get_accessible_sync_line_names(user, data=data),
         filters,
     )
 

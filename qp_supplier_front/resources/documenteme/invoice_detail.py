@@ -17,6 +17,7 @@ import frappe
 from qp_supplier_front.resources.documenteme import runtime
 from qp_supplier_front.resources.response import handler as response
 from qp_supplier_front.services.documenteme_access import (
+    get_accessible_sync_line_names,
     get_assigned_sync_line_names,
     get_assigned_sync_lines_filters,
 )
@@ -30,7 +31,7 @@ def _resolve_doc(doc_name, data):
     filters = get_assigned_sync_lines_filters(
         frappe.get_roles(),
         frappe.session.user,
-        lambda user: get_assigned_sync_line_names(user, data=data),
+        lambda user: get_accessible_sync_line_names(user, data=data),
         {"name": doc_name},
     )
     docs = get_paginated_filtered(0, DOCTYPE, "creation", filters, data=data)

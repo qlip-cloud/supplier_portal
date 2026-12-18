@@ -50,7 +50,9 @@ DEFAULT_REJECT_RETRY_INTERVAL = 60
 DEFAULT_REJECT_EVENT_DELAY = 60
 
 SUPER_APPROVER_FIELDS = (
+    "tipo",
     "user",
+    "region",
     "enabled",
     "threshold_amount",
     "limit_amount",
@@ -220,7 +222,32 @@ class RealMasterSetupSource(object):
             )
         except Exception:
             return []
-        return [super_approver_row(row) for row in (rows or [])]
+        raw_rows = [super_approver_row(row) for row in (rows or [])]
+        return _expand_super_approver_rows(raw_rows, frappe)
+
+
+def _expand_super_approver_rows(raw_rows, frappe):
+    """Expande filas tipo Region a sus gerentes (las Admin quedan igual)."""
+    from qp_supplier_front.uses_cases.documenteme.super_approval import (
+        TYPE_REGION,
+        expand_super_approver_rows,
+        normalize_tipo,
+    )
+    region_rows = [
+        row for row in raw_rows
+        if normalize_tipo(row.get("tipo")) == TYPE_REGION
+        and (row.get("region") or "").strip()
+    ]
+    if not region_rows:
+        return raw_rows
+    from qp_supplier_front.infrastructure.adapters.region_source import (
+        RealRegionSource,
+    )
+    regions = [row.get("region") for row in region_rows]
+    managers = RealRegionSource(
+        frappe_module=frappe
+    ).managers_by_region(regions)
+    return expand_super_approver_rows(raw_rows, managers)
 
 
 def resolve_master_setup_source(data=None, frappe_module=None):

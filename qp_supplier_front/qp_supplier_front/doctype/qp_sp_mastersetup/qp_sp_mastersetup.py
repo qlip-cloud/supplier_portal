@@ -12,6 +12,21 @@ class qp_SP_MasterSetup(Document):
 				"El modo simulador documenteme solo puede activarse por el Administrador."
 			)
 		self._validate_purchase_order_autofill()
+		self._validate_super_approvers()
+
+	def _validate_super_approvers(self):
+		for row in (self.get("super_approvers") or []):
+			tipo = str(row.get("tipo") or "Administrador").strip().lower()
+			if tipo in ("region", "región"):
+				if not row.get("region"):
+					frappe.throw(
+						"Seleccione la región del super aprobador regional."
+					)
+				continue
+			if not row.get("user"):
+				frappe.throw(
+					"Seleccione el usuario del super aprobador administrador."
+				)
 
 	def _validate_purchase_order_autofill(self):
 		if not self.get("purchase_order_autofill"):

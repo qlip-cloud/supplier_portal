@@ -9,12 +9,39 @@ DOCUMENTEME_APPROVER_ROLES = (
     "Administrador Sede Documenteme",
 )
 
+TYPE_ADMINISTRADOR = "Administrador"
+TYPE_REGION = "Region"
+
+
+def resolve_tipo(value):
+    text = str(value or "").strip().lower()
+    if text in ("region", "región"):
+        return TYPE_REGION
+    return TYPE_ADMINISTRADOR
+
 
 class qp_SP_SuperApprover(Document):
 
     def validate(self):
+        self.validate_tipo()
         self.validate_limits()
         self.validate_user()
+
+    def validate_tipo(self):
+        tipo = resolve_tipo(self.tipo)
+        self.tipo = tipo
+        if tipo == TYPE_REGION:
+            if not self.region:
+                frappe.throw(
+                    "Seleccione la región del super aprobador regional."
+                )
+            self.user = None
+            return
+        if not self.user:
+            frappe.throw(
+                "Seleccione el usuario del super aprobador administrador."
+            )
+        self.region = None
 
     def validate_limits(self):
         threshold_amount = _as_float(self.threshold_amount)
@@ -38,6 +65,8 @@ class qp_SP_SuperApprover(Document):
             frappe.throw("Los porcentajes no pueden ser mayores a 100.")
 
     def validate_user(self):
+        if resolve_tipo(self.tipo) == TYPE_REGION:
+            return
         if not self.user:
             return
         roles = set(frappe.get_roles(self.user))

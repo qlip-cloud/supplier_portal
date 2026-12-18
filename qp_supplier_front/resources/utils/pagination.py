@@ -9,6 +9,7 @@ from qp_supplier_front.services.user_display import resolve_user_display_name
 from qp_supplier_front.services.documenteme_access import (
     get_assigned_sync_lines_filters,
     get_assigned_sync_line_names,
+    get_accessible_sync_line_names,
     can_super_approve_current_user,
     can_assign_bc_invoices,
     can_reassign_documenteme,
@@ -40,7 +41,8 @@ def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by,
             base_filters = {}
             base_filters.update(parsed_filters)
             base_filters = get_assigned_sync_lines_filters(
-                frappe.get_roles(), frappe.session.user, get_assigned_sync_line_names, base_filters
+                frappe.get_roles(), frappe.session.user,
+                get_accessible_sync_line_names, base_filters
             )
             order_clause = resolve_order_by(doctype, sort_field, sort_dir)
             pagination = get_paginated_filtered(
@@ -159,7 +161,7 @@ def render_row(doc_name):
 
         filters = get_assigned_sync_lines_filters(
             frappe.get_roles(), frappe.session.user,
-            get_assigned_sync_line_names, {"name": doc_name})
+            get_accessible_sync_line_names, {"name": doc_name})
         docs = get_paginated_filtered(
             0, "qp_SP_DocumentDetail", "creation", filters)
         doc = next(

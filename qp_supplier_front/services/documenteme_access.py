@@ -96,6 +96,92 @@ def can_super_approve_current_user():
     )
 
 
+def _unique_names(values):
+    result = []
+    for value in (values or []):
+        name = str(value or "").strip()
+        if name and name not in result:
+            result.append(name)
+    return result
+
+
+def _super_approver_rows(data=None):
+    """Filas de superaprobadores (expandidas) segun el modo real/memoria."""
+    if data is not None:
+        source = getattr(data, "master_setup", None)
+        if source is not None:
+            return source.super_approvers()
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        RealMasterSetupSource,
+    )
+    return RealMasterSetupSource().super_approvers()
+
+
+def _psa_detail_rows(data=None):
+    """Facturas en estado PSA (Por Autorizacion)."""
+    fields = ["name", "document_sync_line", "nvfac_orde"]
+    filters = {"nvfac_esta": "PSA"}
+    if data is not None:
+        return data.get_all(
+            "qp_SP_DocumentDetail", filters=filters, fields=fields
+        ) or []
+    import frappe
+    return frappe.get_all(
+        "qp_SP_DocumentDetail", filters=filters, fields=fields
+    ) or []
+
+
+def get_super_approval_sync_line_names(user, data=None):
+    """Sync lines PSA visibles para un superaprobador por tipo/region.
+
+    - Administrador: todas las facturas en "Por Autorizacion" (PSA).
+    - Region: solo las PSA cuya OC pertenece a una sede de su region (con
+      multi-OC, basta que alguna OC sea de la region).
+    - Usuario no configurado: ninguna.
+    """
+    if not user:
+        return []
+    from qp_supplier_front.uses_cases.documenteme.super_approval import (
+        is_admin_supervisor,
+        normalize_rows,
+        supervisor_regions,
+    )
+    rows = normalize_rows(_super_approver_rows(data))
+    is_admin = is_admin_supervisor(rows, user)
+    regions = [] if is_admin else supervisor_regions(rows, user)
+    if not is_admin and not regions:
+        return []
+
+    docs = _psa_detail_rows(data)
+    if not docs:
+        return []
+    if is_admin:
+        return _unique_names(
+            doc.get("document_sync_line") for doc in docs
+        )
+
+    from qp_supplier_front.services.invoice_regions import (
+        region_source_for,
+        resolve_many_invoice_regions,
+    )
+    source = region_source_for(data)
+    regions_by_doc = resolve_many_invoice_regions(docs, source)
+    allowed = set(regions)
+    names = []
+    for doc, doc_regions in zip(docs, regions_by_doc):
+        if not allowed.intersection(doc_regions or []):
+            continue
+        names.append(doc.get("document_sync_line"))
+    return _unique_names(names)
+
+
+def get_accessible_sync_line_names(user, data=None):
+    """Sync lines asignadas al usuario mas las PSA que puede superaprobar."""
+    names = list(get_assigned_sync_line_names(user, data=data) or [])
+    names.extend(get_super_approval_sync_line_names(user, data=data) or [])
+    return _unique_names(names)
+
+
 def get_assigned_sync_lines_filters(
     user_roles, user, assigned_line_names_fn, filters=None
 ):
