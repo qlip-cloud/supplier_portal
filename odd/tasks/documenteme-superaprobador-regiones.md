@@ -12,6 +12,7 @@ Rama: feat/documenteme-superaprobador-regiones. Estrategia de entrega: ask-on-ri
 - S5: "debemos agregar en la tabla de superaprobador de master setup el campo de tipo de super aprobador y en base al tipo solicitar el usuario o la region / incorporar la logica para solo permitir a los super aprobadores administradores todas las por autorizar y limitar a los gerentes regionales visualizar solo las q competen a su region / cuando se requiera la super aprobacion se debe asignar a los administradores y gerentes regionales q competan"
 - S6: "a los gerentes de las regiones involucradas" (factura con varias OC en sedes de regiones distintas).
 - S7: "si debe mantenerse" (el gerente regional conserva la restricción de umbrales/límites de la fila).
+- S8: "crea a las regiones y la vinculacion con las sedes con esta tabla": crear las 5 regiones (ORION/Orión, KAIROS/Kairos, KAIZEN/Kaizen, DIMEX/Dimex, PIVOT/Pivot) y asignar `qp_md_headquarter.region` según los códigos 101-147 de la tabla entregada; la sede 147 (DAVITA REPUESTOS CHAPINERO) no existía y se crea. Los gerentes de región quedan vacíos/configurables.
 
 ## Tasks
 
@@ -21,6 +22,7 @@ Rama: feat/documenteme-superaprobador-regiones. Estrategia de entrega: ask-on-ri
 - [x] T4 (S5, S6, S7) Núcleo `super_approval`: elegibilidad por tipo/región + umbrales/límites, clasificación con regiones y asignación a administradores y gerentes que competan. Route: inline.
 - [x] T5 (S1, S3, S5) Visibilidad dinámica de facturas `PSA` (admins ven todas; gerentes regionales solo su región) en los filtros compartidos. Route: inline.
 - [x] T6 (S1-S7) Tests unitarios y de integración en memoria; correr suites relacionadas. Route: inline.
+- [x] T7 (S8) Patch `seed_regions_and_sedes` (regiones + `qp_md_headquarter.region` de la tabla) y aplicado en `davita.qa`. Route: inline.
 
 ## Verification
 
@@ -52,3 +54,50 @@ analiza este primer contexto"
 - L3: Supuestos aceptados: filas existentes migran a `Administrador`; roles con visión total siguen viendo todo; factura PSA sin región solo visible por administradores; doctypes `qp_SP_Region` y `qp_SP_RegionUser`.
 - L4: Implementación completa en rama `feat/documenteme-superaprobador-regiones`: nuevos doctypes `qp_SP_Region`/`qp_SP_RegionUser`, campo `region` en `qp_md_headquarter` (repo `qp_middleware`, sin commitear), tipo/region en `qp_SP_SuperApprover` + patch, adaptadores `region_source` real/memoria, `services/invoice_regions.py`, núcleo `super_approval` con regiones y visibilidad dinámica de PSA vía `get_accessible_sync_line_names`. Tests nuevos en `test_super_approval_regions.py` (21). Requiere `bench migrate` en ambos sitios/apps y `bench build` no aplica.
 - L5: Commits locales: `0d00a68` (doctypes, config, adaptadores, núcleo y gate) y `64de392` (visibilidad dinámica PSA, callers, tests y documento).
+- L6: "crea a las regiones y la vinculacion con las sedes con esta tabla
+101	DAVITA BOGOTA AUTOPISTA NORTE	Orión
+102	DAVITA BARRANQUILLA	Kairos
+103	DAVITA MEDELLIN BOSTON	Kaizen
+104	DAVITA BUCARAMANGA	Pivot
+105	DAVITA CALI SUR	Dimex
+106	DAVITA CALI CKD COLSEGUROS	Dimex
+107	DAVITA CALI NORTE	Dimex
+108	DAVITA CALI PD	Dimex
+109	DAVITA CALI RIO CAUCA	Dimex
+110	DAVITA CARTAGENA	Kairos
+111	DAVITA BOGOTA CHAPINERO	Pivot
+112	DAVITA CORDIALIDAD	Kairos
+113	DAVITA CUCUTA	Pivot
+114	DAVITA DOSQUEBRADAS	Dimex
+115	DAVITA ESPINAL	Orión
+116	DAVITA FLORENCIA	Orión
+117	DAVITA GUACARI	Kaizen
+119	DAVITA MEDELLIN LA MARIA	kaizen
+120	DAVITA MAGANGUE	Kairos
+121	DAVITA MANIZALES CRUZ ROJA	Dimex
+122	DAVITA MEDELLIN ALMACENTRO	Kaizen
+123	DAVITA MEDELLIN PD SAN DIEGO	Kaizen
+124	DAVITA MEDELLIN CKD SAN DIEGO	Kaizen
+125	DAVITA MONTELIBANO	Kaizen
+126	DAVITA MONTERIA	Kaizen
+127	DAVITA NEIVA	Dimex
+128	DAVITA POPAYAN SANTA CLARA	Dimex
+129	DAVITA RIOHACHA	Pivot
+130	DAVITA BOGOTA SAN CARLOS	Orion
+131	DAVITA BOGOTA SANTA MARIA DEL LAGO	Orion
+132	DAVITA SANTA MARTA	Kairos
+133	DAVITA SINCELEJO	Kaizen
+134	DAVITA SINU	Kaizen
+135	DAVITA SOLEDAD	Kairos
+136	DAVITA VILLAVICENCIO	Orión
+137	DAVITA ZIPAQUIRA	Orión
+138	DAVITA TURBACO	Kairos
+139	DAVITA BOGOTA SUBA	Orion
+140	DAVITA CAUCASIA	Kaizen
+141	DAVITA CIENAGA	Kairos
+142	DAVITA FACATATIVA	Orión
+143	DAVITA GRANADA	Orion
+144	DAVITA SABANALARGA	Kairos
+145	DAVITA SAN MARCOS	Kaizen
+146	DAVITA COATI	Orión
+147	DAVITA REPUESTOS CHAPINERO	Pivot"
