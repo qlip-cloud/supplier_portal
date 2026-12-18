@@ -482,6 +482,16 @@ def promote_eligible_to_v(doc_names=None, backend=None):
         if doc.get("nvfac_esta") != "V"
         and not _is_blocked_cash(doc, backend)
     ]
+    from qp_supplier_front.infrastructure.adapters.approval_margin_adapter import (
+        ApprovalMarginResolver,
+    )
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        MARGIN_SCOPE_DOCUMENTEME,
+    )
+    margin_resolver = ApprovalMarginResolver(
+        scope=MARGIN_SCOPE_DOCUMENTEME, data=data, frappe_module=frappe
+    )
+    margin_resolver.prefetch(candidates)
     allocation_fn = make_product_allocation(
         data,
         backend,
@@ -504,6 +514,7 @@ def promote_eligible_to_v(doc_names=None, backend=None):
             po_supplier_match_fn=po_supplier_match_fn,
             is_home_delivery_fn=is_home_delivery_fn,
             cash_without_po_blocks=(backend != "GP"),
+            margin_fn=margin_resolver.epsilon_for,
         )
 
     promoted = []

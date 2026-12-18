@@ -1,4 +1,4 @@
-<div class="receipt-bank" data-doc="{{ row.name }}" data-stot="{{ row.nvfac_stot or 0 }}" data-mode="{{ row.bank_mode or 'receipt' }}">
+<div class="receipt-bank" data-doc="{{ row.name }}" data-stot="{{ row.nvfac_stot or 0 }}" data-mode="{{ row.bank_mode or 'receipt' }}" data-tolerance="{{ row.approval_tolerance or 0.01 }}">
     {% for group in row.recepciones_detalle_por_oc %}
     {% if group.recibos %}
     <div class="receipt-oc-group">

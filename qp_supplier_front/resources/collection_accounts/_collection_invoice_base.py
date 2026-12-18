@@ -910,11 +910,30 @@ def send_purchase_invoice_request_gp(endpoint_code, payload):
 # =========================================================================
 # Orquestacion compartida
 # =========================================================================
+def _collection_margin_resolver(components=None):
+    from qp_supplier_front.infrastructure.adapters.approval_margin_adapter import (
+        ApprovalMarginResolver,
+    )
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        MARGIN_SCOPE_COLLECTION,
+    )
+    from qp_supplier_front.resources.collection_accounts import runtime
+
+    comp = components or runtime.resolve()
+    return ApprovalMarginResolver(
+        scope=MARGIN_SCOPE_COLLECTION,
+        data=comp.get("data"),
+        frappe_module=frappe,
+    )
+
+
 def collect_document_violations(doc_names):
     """Violaciones de aprobacion automatica por factura (sin side effects)."""
     docs = get_docs(doc_names)
+    margin_resolver = _collection_margin_resolver()
     return mapping.collect_validation_violations(
-        docs, po_exists, receipt_bank, resolve_rule_fn=resolve_rule
+        docs, po_exists, receipt_bank, resolve_rule_fn=resolve_rule,
+        margin_fn=margin_resolver.epsilon_for,
     )
 
 
@@ -926,6 +945,7 @@ def approve_collection_invoices_core(doc_names, send_request_fn=None,
     )
 
     components = runtime.resolve()
+    margin_resolver = _collection_margin_resolver(components)
 
     if send_request_fn is None:
         if backend == "GP":
@@ -988,6 +1008,7 @@ def approve_collection_invoices_core(doc_names, send_request_fn=None,
         force=force,
         resolve_rule_fn=cb.get("resolve_rule_fn", resolve_rule),
         build_invoice_fn=build_invoice_fn,
+        margin_fn=margin_resolver.epsilon_for,
     )
     return result
 
