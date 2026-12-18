@@ -9,27 +9,32 @@
   "supplier_date_sync",
   "init_fiscal_year",
   "initial_sync_date",
+  "column_break_sync",
   "invoices_date_sync",
   "receipts_date_sync",
   "section_break_purchase_order",
   "purchase_order_autofill",
   "purchase_order_name_length",
+  "column_break_purchase_order",
   "purchase_order_fill_char",
   "section_break_auto_reject",
   "auto_reject",
   "reject_retry_max_attempts",
+  "column_break_auto_reject",
   "reject_retry_interval_seconds",
   "reject_event_delay_seconds",
   "section_break_auto_approve",
   "auto_approve",
   "documenteme_approval_margin_enabled",
   "documenteme_approval_margin_percent",
+  "column_break_auto_approve",
   "collection_approval_margin_enabled",
   "collection_approval_margin_percent",
   "section_break_backend_simulation",
   "documenteme_backend",
-  "documenteme_simulation",
   "documenteme_bank_mode",
+  "documenteme_simulation",
+  "column_break_backend_simulation",
   "documenteme_block_new_invoice_fetch",
   "collection_invoices_simulation",
   "section_break_super_approval",
@@ -38,6 +43,7 @@
   "delivery_items",
   "section_break_assignment",
   "assign_invoices_without_po",
+  "column_break_assignment",
   "sede_source_doctype",
   "section_break_redirect",
   "redirect_to_welcome",
@@ -47,10 +53,12 @@
   "section_break_terms",
   "show_terms_conditions",
   "terms_content",
+  "column_break_terms",
   "conditions_content"
  ],
  "fields": [
   {
+   "collapsible": 1,
    "fieldname": "section_break_sync",
    "fieldtype": "Section Break",
    "label": "Sincronización"
@@ -73,6 +81,10 @@
    "description": "Fecha de inicio por defecto del sync de recibos para proveedores sin checkpoint ni recibos previos (por defecto 2024-01-01)."
   },
   {
+   "fieldname": "column_break_sync",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "invoices_date_sync",
    "fieldtype": "Datetime",
    "label": "Facturas BC - \u00faltima fecha sincronizada",
@@ -85,6 +97,7 @@
    "description": "Fecha de inicio del full sync de recibos BC. Se actualiza automaticamente a la \u00faltima fecha sincronizada."
   },
   {
+   "collapsible": 1,
    "fieldname": "section_break_purchase_order",
    "fieldtype": "Section Break",
    "label": "\u00d3rdenes de compra"
@@ -103,6 +116,10 @@
    "description": "Cantidad total de caracteres del nombre de la orden de compra. Sin valor por defecto: var\u00eda por sitio."
   },
   {
+   "fieldname": "column_break_purchase_order",
+   "fieldtype": "Column Break"
+  },
+  {
    "default": "0",
    "fieldname": "purchase_order_fill_char",
    "fieldtype": "Data",
@@ -110,6 +127,7 @@
    "description": "Car\u00e1cter usado para completar el nombre de la orden de compra a la izquierda (debe ser uno solo)."
   },
   {
+   "collapsible": 1,
    "fieldname": "section_break_auto_reject",
    "fieldtype": "Section Break",
    "label": "Rechazo autom\u00e1tico"
@@ -129,6 +147,10 @@
    "description": "N\u00famero de intentos de la secuencia 030 -> 032 -> 031 por ciclo antes de marcar la factura como no rechazada."
   },
   {
+   "fieldname": "column_break_auto_reject",
+   "fieldtype": "Column Break"
+  },
+  {
    "default": "60",
    "fieldname": "reject_retry_interval_seconds",
    "fieldtype": "Int",
@@ -143,6 +165,7 @@
    "description": "Espera entre cada evento de la secuencia 030 -> 032 -> 031 dentro de un mismo intento (el servidor externo tarda en aplicar los cambios)."
   },
   {
+   "collapsible": 1,
    "fieldname": "section_break_auto_approve",
    "fieldtype": "Section Break",
    "label": "Aprobaci\u00f3n autom\u00e1tica"
@@ -169,6 +192,10 @@
    "description": "Porcentaje sim\u00e9trico (+/-) sobre el subtotal (nvfac_stot). Solo aplica a OC no inventariables. 0 = sin margen extendido."
   },
   {
+   "fieldname": "column_break_auto_approve",
+   "fieldtype": "Column Break"
+  },
+  {
    "default": "0",
    "fieldname": "collection_approval_margin_enabled",
    "fieldtype": "Check",
@@ -183,6 +210,7 @@
    "description": "Porcentaje sim\u00e9trico (+/-) sobre el subtotal (nvfac_stot) para cuentas de cobro. Solo aplica a OC no inventariables. 0 = sin margen extendido."
   },
   {
+   "collapsible": 1,
    "fieldname": "section_break_backend_simulation",
    "fieldtype": "Section Break",
    "label": "Backend y simulaci\u00f3n"
@@ -196,6 +224,14 @@
    "options": "BC\nGP"
   },
   {
+   "default": "Por Recepcion",
+   "fieldname": "documenteme_bank_mode",
+   "fieldtype": "Select",
+   "label": "Modo de banco de recepciones",
+   "description": "Por Recepcion: la factura se respalda con recibos completos por monto. Por Producto: se asignan y envian solo los productos (cantidad y precio) que la factura factura; requiere homologacion activa del proveedor (GP hoy; BC en cuanto cargue su homologacion).",
+   "options": "Por Recepcion\nPor Producto"
+  },
+  {
    "default": "0",
    "fieldname": "documenteme_simulation",
    "fieldtype": "Check",
@@ -204,12 +240,8 @@
    "permlevel": 1
   },
   {
-   "default": "Por Recepcion",
-   "fieldname": "documenteme_bank_mode",
-   "fieldtype": "Select",
-   "label": "Modo de banco de recepciones",
-   "description": "Por Recepcion: la factura se respalda con recibos completos por monto. Por Producto: se asignan y envian solo los productos (cantidad y precio) que la factura factura; requiere homologacion activa del proveedor (GP hoy; BC en cuanto cargue su homologacion).",
-   "options": "Por Recepcion\nPor Producto"
+   "fieldname": "column_break_backend_simulation",
+   "fieldtype": "Column Break"
   },
   {
    "default": "0",
@@ -228,6 +260,7 @@
    "permlevel": 1
   },
   {
+   "collapsible": 1,
    "fieldname": "section_break_super_approval",
    "fieldtype": "Section Break",
    "label": "Super aprobadores"
@@ -240,6 +273,7 @@
    "description": "Umbral: diferencia desde la cual se requiere autorizaci\u00f3n. L\u00edmite: m\u00e1ximo que el superaprobador puede autorizar (0 o vac\u00edo = sin l\u00edmite)."
   },
   {
+   "collapsible": 1,
    "fieldname": "section_break_delivery",
    "fieldtype": "Section Break",
    "label": "Productos de delivery"
@@ -252,6 +286,7 @@
    "description": "Producto BC que se enviar\u00e1 seg\u00fan el tipo de delivery detectado en la OC. La configuraci\u00f3n del proveedor tiene prioridad sobre esta tabla."
   },
   {
+   "collapsible": 1,
    "fieldname": "section_break_assignment",
    "fieldtype": "Section Break",
    "label": "Asignaci\u00f3n"
@@ -264,6 +299,10 @@
    "description": "Si est\u00e1 marcado, las facturas de cr\u00e9dito sin OC no se rechazan: se asignan a la fila sin OC de qp_SP_AssignmentConfig (tipo de factura Credito). El contado no cambia."
   },
   {
+   "fieldname": "column_break_assignment",
+   "fieldtype": "Column Break"
+  },
+  {
    "default": "qp_md_headquarter",
    "description": "Doctype del cual se leen los datos de sedes para la asignaci\u00f3n autom\u00e1tica. El doctype debe tener un campo 'code' con el c\u00f3digo de la sede.",
    "fieldname": "sede_source_doctype",
@@ -272,6 +311,7 @@
    "options": "\nqp_md_headquarter"
   },
   {
+   "collapsible": 1,
    "fieldname": "section_break_redirect",
    "fieldtype": "Section Break",
    "label": "Redirecci\u00f3n"
@@ -297,6 +337,7 @@
    "label": "Imagen de bienvenida"
   },
   {
+   "collapsible": 1,
    "fieldname": "section_break_terms",
    "fieldtype": "Section Break",
    "label": "T\u00e9rminos y Condiciones"
@@ -313,6 +354,10 @@
    "label": "Contenido de t\u00e9rminos"
   },
   {
+   "fieldname": "column_break_terms",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "conditions_content",
    "fieldtype": "Text Editor",
    "label": "Contenido de condiciones"
@@ -321,7 +366,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-18 17:20:28.000000",
+ "modified": "2026-12-18 17:24:25.000000",
  "modified_by": "Administrator",
  "module": "Qp Supplier Front",
  "name": "qp_SP_MasterSetup",
