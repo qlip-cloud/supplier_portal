@@ -15,6 +15,10 @@
     "reject_retry_interval_seconds",
     "reject_event_delay_seconds",
     "auto_approve",
+    "documenteme_approval_margin_enabled",
+    "documenteme_approval_margin_percent",
+    "collection_approval_margin_enabled",
+    "collection_approval_margin_percent",
     "documenteme_simulation",
     "documenteme_backend",
     "documenteme_block_new_invoice_fetch",
@@ -98,13 +102,41 @@
      "label": "Rechazo - segundos entre eventos",
      "description": "Espera entre cada evento de la secuencia 030 -> 032 -> 031 dentro de un mismo intento (el servidor externo tarda en aplicar los cambios)."
     },
-   {
-    "default": "0",
-    "fieldname": "auto_approve",
-    "fieldtype": "Check",
-    "label": "Aprobaci\u00f3n autom\u00e1tica de facturas",
-    "description": "Env\u00eda a BC autom\u00e1ticamente las facturas en estado 'Lista para Registro' (V). Si est\u00e1 apagado, quedan en V hasta aprobaci\u00f3n manual."
-   },
+    {
+     "default": "0",
+     "fieldname": "auto_approve",
+     "fieldtype": "Check",
+     "label": "Aprobaci\u00f3n autom\u00e1tica de facturas",
+     "description": "Env\u00eda a BC autom\u00e1ticamente las facturas en estado 'Lista para Registro' (V). Si est\u00e1 apagado, quedan en V hasta aprobaci\u00f3n manual."
+    },
+    {
+     "default": "0",
+     "fieldname": "documenteme_approval_margin_enabled",
+     "fieldtype": "Check",
+     "label": "Habilitar margen de error (documenteme)",
+     "description": "Si est\u00e1 marcado, luego de intentar la coincidencia exacta se permite el margen de error configurado para facturas de cr\u00e9dito con OC no inventariable."
+    },
+    {
+     "default": "0",
+     "fieldname": "documenteme_approval_margin_percent",
+     "fieldtype": "Percent",
+     "label": "Margen de error (%) - documenteme",
+     "description": "Porcentaje sim\u00e9trico (+/-) sobre el subtotal (nvfac_stot). Solo aplica a OC no inventariables. 0 = sin margen extendido."
+    },
+    {
+     "default": "0",
+     "fieldname": "collection_approval_margin_enabled",
+     "fieldtype": "Check",
+     "label": "Habilitar margen de error (cuentas de cobro)",
+     "description": "Si est\u00e1 marcado, las facturas de cuentas de cobro pueden cubrirse con el margen de error configurado luego de intentar la coincidencia exacta (solo OC no inventariable)."
+    },
+    {
+     "default": "0",
+     "fieldname": "collection_approval_margin_percent",
+     "fieldtype": "Percent",
+     "label": "Margen de error (%) - cuentas de cobro",
+     "description": "Porcentaje sim\u00e9trico (+/-) sobre el subtotal (nvfac_stot) para cuentas de cobro. Solo aplica a OC no inventariables. 0 = sin margen extendido."
+    },
    {
     "default": "0",
     "fieldname": "documenteme_simulation",

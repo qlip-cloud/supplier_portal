@@ -318,9 +318,22 @@ def run_auto_assign(store, doc_names=None):
         MemoryMasterSetupSource,
     )
 
+    from qp_supplier_front.infrastructure.adapters.approval_margin_adapter import (
+        ApprovalMarginResolver,
+    )
+    from qp_supplier_front.infrastructure.adapters.data_facade import (
+        DataFacade,
+    )
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        MARGIN_SCOPE_DOCUMENTEME,
+    )
+
     source = MemoryMasterSetupSource(store)
     assign_without_po = source.assign_without_po_enabled()
     backend = source.documenteme_backend() or "BC"
+    margin_resolver = ApprovalMarginResolver(
+        scope=MARGIN_SCOPE_DOCUMENTEME, data=DataFacade(store=store)
+    )
 
     return auto_assign_core(
         candidates_fn=lambda names=None: _candidates(store, names),
@@ -352,6 +365,7 @@ def run_auto_assign(store, doc_names=None):
         assign_without_po=assign_without_po,
         mark_pending_oc_fn=lambda name: memory_mark_pending_oc(store, name),
         cash_always_assign=(backend != "GP"),
+        margin_fn=margin_resolver.epsilon_for,
     )
 
 

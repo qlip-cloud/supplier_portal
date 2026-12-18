@@ -479,5 +479,90 @@ class TestApproveGateRegions(unittest.TestCase):
         self.assertEqual(len(calls["sent"]), 1)
 
 
+class TestApprovalMarginWithSuperApproval(unittest.TestCase):
+
+    NOW = "2026-12-18 10:00:00"
+
+    def _run(self, receipt_amount, rows):
+        calls = {"sent": [], "pending": [], "errors": []}
+
+        def get_docs_fn(doc_names):
+            return [dict(_doc())]
+
+        def get_lines_fn(doc):
+            return [{
+                "name": "L1",
+                "item_code": "ITEM1",
+                "qty": 1,
+                "rate": 5000.0,
+                "idx": 1,
+                "receiving_no": "R1",
+                "order_no": "PO1",
+            }], ""
+
+        def send_request_fn(endpoint_code, payload):
+            calls["sent"].append(payload)
+            return {"Result": 0, "invoices": [
+                {"doc_number": "BC1", "error": ""} for _ in payload
+            ]}, 200
+
+        def mark_pending_super_fn(doc, info, requested_by, now):
+            calls["pending"].append({
+                "name": doc.get("name"),
+                "supervisors": info.get("supervisors"),
+            })
+
+        def mark_error_fn(doc, error):
+            calls["errors"].append((doc.get("name"), error))
+
+        result = approve_documents(
+            ["DOC1"],
+            get_docs_fn=get_docs_fn,
+            get_lines_fn=get_lines_fn,
+            get_headquarter_fn=lambda po: "HQ",
+            po_exists_fn=lambda po: True,
+            receipt_bank_fn=lambda po: [
+                {"name": "R1", "amount": receipt_amount, "date": "",
+                 "qp_invoice": None}
+            ],
+            send_request_fn=send_request_fn,
+            parse_doc_numbers_fn=lambda response: [
+                {"doc_number": "BC1", "error": ""}
+            ],
+            persist_invoice_fn=lambda doc, doc_number, now: None,
+            mark_registered_fn=lambda doc, doc_number: None,
+            mark_error_fn=mark_error_fn,
+            mark_pending_super_fn=mark_pending_super_fn,
+            commit_fn=lambda: None,
+            now=self.NOW,
+            super_approvers_fn=lambda: rows,
+            current_user="normal",
+            get_invoice_regions_fn=lambda doc: ["NOR"],
+            margin_fn=lambda doc: 500.0,
+        )
+        return result, calls
+
+    def _rows(self):
+        return normalize_rows(
+            [_row(tipo=TYPE_REGION, region="NOR",
+                  threshold_percentage=5)],
+            {"NOR": ["ger_nor"]},
+        )
+
+    def test_margen_permite_aprobar_sin_super_si_no_alcanza_umbral(self):
+        result, calls = self._run(4800, self._rows())
+        self.assertEqual(len(result["approved"]), 1)
+        self.assertEqual(len(calls["sent"]), 1)
+        self.assertEqual(calls["pending"], [])
+        self.assertEqual(calls["errors"], [])
+
+    def test_margen_valida_pero_super_gate_delega_si_alcanza_umbral(self):
+        result, calls = self._run(4700, self._rows())
+        self.assertEqual(result["approved"], [])
+        self.assertEqual(calls["sent"], [])
+        self.assertEqual(calls["pending"][0]["supervisors"], ["ger_nor"])
+        self.assertEqual(result["pending_super"][0]["difference_amount"], 300.0)
+
+
 if __name__ == "__main__":
     unittest.main()

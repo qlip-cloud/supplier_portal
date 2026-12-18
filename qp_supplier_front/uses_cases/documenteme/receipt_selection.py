@@ -41,17 +41,22 @@ def _to_float(value):
         return 0.0
 
 
-def classify_selection(invoice_amount, selected_amount, epsilon=DEFAULT_EPSILON):
+def classify_selection(invoice_amount, selected_amount, epsilon=DEFAULT_EPSILON,
+                       margin_epsilon=None):
     """Clasifica la seleccion respecto al monto de la factura.
 
-    Retorna "parcial", "completo" o "excede". Completo si la suma de los
-    recibos seleccionados coincide (epsilon) con el monto de la factura.
+    Retorna "parcial", "completo" o "excede". La coincidencia exacta usa
+    `epsilon`; si se recibe `margin_epsilon` mayor (margen extendido), la
+    clasificacion usa esa tolerancia simetrica para completo/excede.
     """
     invoice_total = _to_float(invoice_amount)
     selected_total = _to_float(selected_amount)
-    if selected_total > invoice_total + epsilon:
+    tolerance = epsilon
+    if margin_epsilon is not None and margin_epsilon > tolerance:
+        tolerance = margin_epsilon
+    if selected_total > invoice_total + tolerance:
         return "excede"
-    if abs(selected_total - invoice_total) <= epsilon:
+    if abs(selected_total - invoice_total) <= tolerance:
         return "completo"
     return "parcial"
 
@@ -93,7 +98,8 @@ def is_definitive(status):
     return status in DEFINITIVE_STATES
 
 
-def validate_apply(doc, selected_names, bank, epsilon=DEFAULT_EPSILON):
+def validate_apply(doc, selected_names, bank, epsilon=DEFAULT_EPSILON,
+                   margin_epsilon=None):
     """Valida que la seleccion manual pueda aplicarse.
 
     Retorna (ok, error, classification):
@@ -136,5 +142,6 @@ def validate_apply(doc, selected_names, bank, epsilon=DEFAULT_EPSILON):
         doc.get("nvfac_stot"),
         sum_selected(bank, selected_names, doc.get("nvfac_stot")),
         epsilon,
+        margin_epsilon=margin_epsilon,
     )
     return True, "", classification

@@ -23,6 +23,9 @@ from qp_supplier_front.uses_cases.documenteme.approve import (
     get_registrable_warnings,
     validate_registrable,
 )
+from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
+    DEFAULT_EPSILON,
+)
 
 CREDIT_PAYMENT_TYPE = "2"
 
@@ -77,23 +80,27 @@ def build_single_line(first_po_item, amount_payable, order_no=""):
     }
 
 
-def evaluate_document(doc, po_exists_fn, receipt_bank_fn, resolve_rule_fn=None):
+def evaluate_document(doc, po_exists_fn, receipt_bank_fn, resolve_rule_fn=None,
+                      epsilon=DEFAULT_EPSILON, margin_fn=None):
     """Valida una factura de cuenta de cobro (tratada como CREDITO).
 
     Reusa validate_registrable del nucleo documenteme: las facturas de credito
-    exigen OC existente y una combinacion exacta de recepciones no consumidas
-    que cubra el total. Retorna (ok, error).
+    exigen OC existente y una combinacion de recepciones no consumidas que
+    cubra el total (exacta o con el margen configurado). Retorna (ok, error).
     """
     return validate_registrable(
         doc,
         po_exists_fn,
         receipt_bank_fn,
         resolve_rule_fn=resolve_rule_fn,
+        epsilon=epsilon,
+        margin_fn=margin_fn,
     )
 
 
 def collect_validation_violations(docs, po_exists_fn, receipt_bank_fn,
-                                  resolve_rule_fn=None):
+                                  resolve_rule_fn=None, epsilon=DEFAULT_EPSILON,
+                                  margin_fn=None):
     """Acumula las violaciones de aprobacion automatica por factura.
 
     Retorna [{"nvfac_nume", "violations": [mensaje, ...]}] para las facturas
@@ -107,6 +114,8 @@ def collect_validation_violations(docs, po_exists_fn, receipt_bank_fn,
             po_exists_fn,
             receipt_bank_fn,
             resolve_rule_fn=resolve_rule_fn,
+            epsilon=epsilon,
+            margin_fn=margin_fn,
         )
         if warnings:
             violations.append({

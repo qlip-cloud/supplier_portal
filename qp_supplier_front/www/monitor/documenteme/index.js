@@ -2232,7 +2232,7 @@ $(document).ready(function () {
             sum += parseFloat($(this).attr("data-amount")) || 0;
             count++;
         });
-        var epsilon = 0.01;
+        var epsilon = parseFloat($bank.attr("data-tolerance")) || 0.01;
         var classification;
         if (sum > stot + epsilon) {
             classification = "excede";

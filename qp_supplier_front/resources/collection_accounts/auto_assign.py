@@ -36,6 +36,20 @@ INVOICE_STATES_QUEUE = ("E",)
 
 
 def run_collection_auto_assign(doc_names=None):
+    from qp_supplier_front.infrastructure.adapters.approval_margin_adapter import (
+        ApprovalMarginResolver,
+    )
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        MARGIN_SCOPE_COLLECTION,
+    )
+    from qp_supplier_front.resources.collection_accounts import runtime
+
+    components = runtime.resolve()
+    margin_resolver = ApprovalMarginResolver(
+        scope=MARGIN_SCOPE_COLLECTION,
+        data=components.get("data"),
+        frappe_module=frappe,
+    )
     return auto_assign_core(
         candidates_fn=get_candidates,
         get_oc_context_fn=get_oc_context,
@@ -45,6 +59,7 @@ def run_collection_auto_assign(doc_names=None):
         resolve_users_fn=resolve_assignee_users,
         add_assignees_fn=add_assignees,
         doc_names=doc_names,
+        margin_fn=margin_resolver.epsilon_for,
     )
 
 

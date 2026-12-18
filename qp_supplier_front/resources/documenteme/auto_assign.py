@@ -47,9 +47,19 @@ def run_auto_assign(doc_names=None):
         RealMasterSetupSource,
     )
 
+    from qp_supplier_front.infrastructure.adapters.approval_margin_adapter import (
+        ApprovalMarginResolver,
+    )
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        MARGIN_SCOPE_DOCUMENTEME,
+    )
+
     source = RealMasterSetupSource(frappe_module=frappe)
     assign_without_po = source.assign_without_po_enabled()
     backend = _resolve_backend(source)
+    margin_resolver = ApprovalMarginResolver(
+        scope=MARGIN_SCOPE_DOCUMENTEME, source=source, frappe_module=frappe
+    )
     cache = new_assignment_cache()
 
     return auto_assign_core(
@@ -70,6 +80,7 @@ def run_auto_assign(doc_names=None):
         assign_without_po=assign_without_po,
         mark_pending_oc_fn=mark_pending_oc,
         cash_always_assign=_cash_always_assign(backend),
+        margin_fn=margin_resolver.epsilon_for,
     )
 
 

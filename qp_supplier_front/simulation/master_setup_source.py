@@ -41,6 +41,22 @@ class MemoryMasterSetupSource(object):
     def documenteme_backend(self):
         return self._value("documenteme_backend")
 
+    def approval_margin(self, scope="documenteme"):
+        """Config del margen de error de aprobacion desde el store."""
+        from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+            approval_margin_fields,
+            disabled_margin,
+            flag_enabled,
+            percent_value,
+        )
+        fields = approval_margin_fields(scope)
+        if not fields:
+            return disabled_margin()
+        return {
+            "enabled": flag_enabled(self._value(fields[0])),
+            "percent": percent_value(self._value(fields[1])),
+        }
+
     def new_invoice_fetch_blocked(self):
         from qp_supplier_front.infrastructure.adapters.master_setup_source import (
             flag_enabled,
