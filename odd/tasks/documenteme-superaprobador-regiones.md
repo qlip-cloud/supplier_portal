@@ -12,7 +12,7 @@ Rama: feat/documenteme-superaprobador-regiones. Estrategia de entrega: ask-on-ri
 - S5: "debemos agregar en la tabla de superaprobador de master setup el campo de tipo de super aprobador y en base al tipo solicitar el usuario o la region / incorporar la logica para solo permitir a los super aprobadores administradores todas las por autorizar y limitar a los gerentes regionales visualizar solo las q competen a su region / cuando se requiera la super aprobacion se debe asignar a los administradores y gerentes regionales q competan"
 - S6: "a los gerentes de las regiones involucradas" (factura con varias OC en sedes de regiones distintas).
 - S7: "si debe mantenerse" (el gerente regional conserva la restricción de umbrales/límites de la fila).
-- S8: "crea a las regiones y la vinculacion con las sedes con esta tabla": crear las 5 regiones (ORION/Orión, KAIROS/Kairos, KAIZEN/Kaizen, DIMEX/Dimex, PIVOT/Pivot) y asignar `qp_md_headquarter.region` según los códigos 101-147 de la tabla entregada; la sede 147 (DAVITA REPUESTOS CHAPINERO) no existía y se crea. Los gerentes de región quedan vacíos/configurables.
+- S8: "crea a las regiones y la vinculacion con las sedes con esta tabla": crear las 5 regiones (ORION/Orión, KAIROS/Kairos, KAIZEN/Kaizen, DIMEX/Dimex, PIVOT/Pivot) y asignar `qp_md_headquarter.region` según los códigos 101-147 de la tabla entregada; la sede 147 (DAVITA REPUESTOS CHAPINERO) no existía y se crea. Los gerentes de región quedan vacíos/configurables. Revisado: "estas regiones son para un servidor no para todos asi q elimina el parche" → los datos quedan solo aplicados en `davita.qa`; sin patch de seed en código.
 
 ## Tasks
 
@@ -22,7 +22,7 @@ Rama: feat/documenteme-superaprobador-regiones. Estrategia de entrega: ask-on-ri
 - [x] T4 (S5, S6, S7) Núcleo `super_approval`: elegibilidad por tipo/región + umbrales/límites, clasificación con regiones y asignación a administradores y gerentes que competan. Route: inline.
 - [x] T5 (S1, S3, S5) Visibilidad dinámica de facturas `PSA` (admins ven todas; gerentes regionales solo su región) en los filtros compartidos. Route: inline.
 - [x] T6 (S1-S7) Tests unitarios y de integración en memoria; correr suites relacionadas. Route: inline.
-- [x] T7 (S8) Patch `seed_regions_and_sedes` (regiones + `qp_md_headquarter.region` de la tabla) y aplicado en `davita.qa`. Route: inline.
+- [x] T7 (S8) Regiones + `qp_md_headquarter.region` aplicadas solo en `davita.qa` (patch `seed_regions_and_sedes` eliminado del código por pedido: son datos de un servidor, no para todos). Route: inline.
 
 ## Verification
 
@@ -103,3 +103,4 @@ analiza este primer contexto"
 147	DAVITA REPUESTOS CHAPINERO	Pivot"
 - L7: `seed_regions_and_sedes` aplicado en `davita.qa` (commit `972638d`): 5 regiones creadas (`ORION`, `KAIROS`, `KAIZEN`, `DIMEX`, `PIVOT`), 46 sedes vinculadas (101-117, 119-147), sede 147 creada; sede 118 queda sin region porque no esta en la tabla. Gerentes de region vacios. La tabla `qp_SP_Region`/`qp_SP_RegionUser` y la columna `region` ya existen en la DB del sitio.
 - L8: Prueba en vivo preparada en `davita.qa`: gerentes `ORION=ruthtorin123@yopmail.com`, `KAIROS=rafael@yopmail.com`; superaprobadores `testdavita@yopmail.com` (Administrador, sin limite), `ORION` (umbral 1000/10%, limite 500000/100%), `KAIROS` (umbral 1000/10%, limite 500000/100%). Candidatas V con recepciones aplicadas: `SETT0501221` KAIROS (dif 50000/50%), `SETT0501211` ORION (dif 200000/25%), `SETT0501226` multi-OC ORION+KAIROS (POs 48760/48891, dif 59786/42.77%). PSA previa `SETT0501443` KAIROS sin asignacion para visibilidad dinamica. `SETT0501278` ORION aprobada en vivo como Administrator: paso a PSA, `pending_super` con diff 19625/24.65%, asignada a `testdavita` y `ruthtorin123`. Verificada visibilidad: admin ve todas las PSA; `ruthtorin123` solo ORION; `rafael` solo KAIROS; filtros restringidos por rol Sede devuelven los sync lines correctos. No se ejecuto aprobacion final de superaprobador (evita envio real a BC).
+- L9: "ok esta correcto, pero primero 1.- estas regiones son para un servidor no para todos asi q elimina el parche 2.- este feat va de la mano con feat/documenteme-approval-margin valida q se acoplan correctamente". Se elimina el patch de seed del codigo; los datos ya aplicados quedan solo en `davita.qa`. Pendiente validar integracion con `feat/documenteme-approval-margin`.
