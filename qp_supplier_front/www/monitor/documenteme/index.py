@@ -21,6 +21,9 @@ from qp_supplier_front.services.documenteme_access import (
 )
 from qp_supplier_front.resources.documenteme import runtime
 from qp_supplier_front.services.flow_config import get_sync_backend
+from qp_supplier_front.uses_cases.documenteme.revert_creation import (
+    can_force_revert,
+)
 
 
 def _super_config_rows(bundle):
@@ -71,6 +74,8 @@ def get_context(context):
     # Revertir una creacion en BC (BCC -> E): misma vision total que el cierre
     # externo (Administrador Documenteme / Administrator).
     context.can_revert_creation = context.can_see_all
+    # Forzar la reversion aunque BC no confirme: solo rol Administrator.
+    context.can_force_revert_creation = can_force_revert(user_roles)
     context.documenteme_backend = get_sync_backend()
 
     bundle = runtime.resolve()

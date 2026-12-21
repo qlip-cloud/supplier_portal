@@ -10,10 +10,11 @@ Dos caminos:
 - **local**: la factura quedo en "BCC" porque BC reporto "ya existe" pero no
   hay creacion local (`qp_SP_PurchaseInvoice`/`qp_SP_PurchaseInvoiceBC`).
   No hay nada que reversar en BC: se devuelve a "E" localmente.
-- **requires_bc**: la factura la creamos nosotros. Tambien se revierte
-  localmente y se desvincula lo derivado; el aviso de reversion a BC se
-  intenta via el notificador (contrato pendiente). La factura queda marcada
-  como "solo accion manual" y el pipeline automatico la ignora.
+- **requires_bc**: la factura la creamos nosotros. Se intenta eliminar en BC
+  (DELETE OData) via `bc_reversal_adapter`; solo un 2xx permite revertir
+  automaticamente. 404/error omiten la factura salvo que un Administrator
+  fuerce (`force=1`). Al revertir se desvincula lo derivado y la factura
+  queda marcada como "solo accion manual" y el pipeline automatico la ignora.
 
 En ambos casos la factura solo puede aprobarse o rechazarse manualmente.
 
@@ -49,13 +50,18 @@ from qp_supplier_front.uses_cases.documenteme.revert_common import (
     clean_motive,
 )
 from qp_supplier_front.uses_cases.documenteme.revert_creation import (
+    BC_OUTCOME_DELETED,
     BC_PENDING_MESSAGE,
     MODE_LOCAL,
     MODE_REQUIRES_BC,
+    build_blocked_bc_reason,
     build_created_history_message,
     build_history_message,
     build_local_revert_fields,
+    can_force_revert,
     classify_revert,
+    requires_force,
+    reversal_outcome,
     revert_skip_reason,
 )
 
@@ -106,6 +112,14 @@ def _unique(values):
     return result
 
 
+def _as_bool(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _normalize_doc_names(raw):
     """Normaliza `doc_names` (JSON list o nombre unico) a una lista unica."""
     if raw is None:
@@ -147,8 +161,7 @@ def _build_message(reverted, skipped):
             .format(numbers)
         )
     return (
-        "Se revirtieron {} factura(s). No se revirtieron: {} (no estan "
-        "creadas en BC)."
+        "Se revirtieron {} factura(s). No se revirtieron: {}."
         .format(len(reverted), numbers)
     )
 
@@ -168,7 +181,8 @@ def _apply_local_revert(doc):
 def _apply_created_unlink(doc):
     """Desvincula (sin borrar) lo derivado de la creacion en BC.
 
-    Dormido hasta que el notificador BC responda exito. Conserva las filas:
+    Se ejecuta cuando BC confirmo la eliminacion (2xx) o cuando un
+    Administrator forzo la reversion. Conserva las filas:
     - PI: quita `invoice_id`/`confirmation_id` (el numero viejo queda en la
       PIBC y en el historial).
     - PIBC: quita el link `purchase_invoice`.
@@ -295,19 +309,30 @@ def preview(doc_name):
 
 
 @frappe.whitelist()
-def revert_creation(doc_name=None, motive=None, doc_names=None):
+def revert_creation(doc_name=None, motive=None, doc_names=None, force=None):
     """Revierte una o varias facturas BCC a E.
 
     Acepta `doc_name` (accion individual) o `doc_names` (JSON list o nombre
     unico) para el lote desde el dropdown. Cada factura se valida de nuevo:
     las que ya no estan en BCC se informan como omitidas sin abortar el lote.
+
+    Fail-closed ante BC: solo una respuesta 2xx permite revertir una factura
+    creada por nosotros. Con BC en error o 404, la factura se omite salvo que
+    un Administrator envie `force=1`.
     """
     try:
-        if not _has_permission(frappe.get_roles()):
+        user_roles = frappe.get_roles()
+        if not _has_permission(user_roles):
             response(
                 403, "No tiene permisos para revertir la creacion en BC"
             )
             return
+
+        force_requested = _as_bool(force)
+        if force_requested and not can_force_revert(user_roles):
+            response(403, "Solo Administrator puede forzar la reversion")
+            return
+        force_allowed = force_requested and can_force_revert(user_roles)
 
         names = _normalize_doc_names(doc_names)
         if not names and doc_name:
@@ -336,17 +361,37 @@ def revert_creation(doc_name=None, motive=None, doc_names=None):
             modes[doc.get("name")] = mode
 
             if mode == MODE_REQUIRES_BC:
-                # Paso de notificacion a BC: existe como seam, pero hoy el
-                # adaptador solo retorna. El proceso continua localmente.
+                # Aviso de reversion a BC (unico punto de integracion externo
+                # del flujo). Solo 2xx permite revertir; error o 404 omiten la
+                # factura salvo que un Administrator fuerce.
                 notifier = runtime.resolve().get("reversal_notifier_fn")
-                if callable(notifier):
+                result = (
                     notifier(doc, motive)
+                    if callable(notifier)
+                    else None
+                )
+                outcome = reversal_outcome(result)
+                bc_forced = False
 
+                if requires_force(outcome):
+                    if not force_allowed:
+                        skipped.append(_skip_entry(
+                            doc, build_blocked_bc_reason(result)
+                        ))
+                        continue
+                    bc_forced = True
+
+                bc_notified = outcome == BC_OUTCOME_DELETED
                 old_bc_number = _apply_created_unlink(doc)
                 _apply_local_revert(doc)
                 _history(
                     doc.get("name"),
-                    build_created_history_message(old_bc_number, motive),
+                    build_created_history_message(
+                        old_bc_number,
+                        motive,
+                        bc_notified=bc_notified,
+                        bc_forced=bc_forced,
+                    ),
                 )
             else:
                 _apply_local_revert(doc)
