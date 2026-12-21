@@ -15,6 +15,7 @@ from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
     parse_purchase_orders,
 )
 from qp_supplier_front.uses_cases.documenteme.notification_state import (
+    ADVANCED_STATES,
     final_state,
     is_final_conflict,
     is_locked,
@@ -335,7 +336,7 @@ def _memory_apply_nc_sync_fields(store, doc, attached_list):
     current = doc.get("nvfac_esta") or "T"
     if is_locked(current):
         return doc
-    if current in ("SR", "PSA", "BCC", "PA", "A", "R"):
+    if current in ADVANCED_STATES:
         return doc
     if document_reference:
         doc["qp_ref_invoice"] = document_reference
