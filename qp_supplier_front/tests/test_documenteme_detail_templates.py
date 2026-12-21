@@ -200,6 +200,39 @@ class TestDetailTemplates(unittest.TestCase):
         self.assertNotIn(
             "El proveedor no está registrado en el sistema", html)
 
+    def test_fila_sin_proveedor_no_permite_seleccion_ni_acciones(self):
+        row = _row(False)
+        row["nvfac_esta"] = "E"
+        row["supplier_not_registered"] = True
+        html = self._render_row(False, row=row, can_assign_bc=True)
+
+        checkbox = self._checkbox_for(html, row["name"])
+        self.assertIn("disabled", checkbox)
+        self.assertIn("<fieldset disabled", html)
+        self.assertIn("row-actions-disabled", html)
+        self.assertNotIn("btn-control-purchase-order", html)
+
+    def test_fila_con_proveedor_registrado_conserva_acciones(self):
+        row = _row(False)
+        row["nvfac_esta"] = "E"
+        row["supplier_not_registered"] = False
+        html = self._render_row(False, row=row, can_assign_bc=True)
+
+        checkbox = self._checkbox_for(html, row["name"])
+        self.assertNotIn("disabled", checkbox)
+        self.assertNotIn("<fieldset disabled", html)
+        self.assertIn("btn-control-purchase-order", html)
+
+    def test_fila_sin_proveedor_oculta_referencia_nc_y_detalle_limitado(self):
+        row = _row(True)
+        row["nvtip_docu"] = "C"
+        row["nvfac_esta"] = "SR"
+        row["supplier_not_registered"] = True
+        html = self._render_row(True, row=row)
+
+        self.assertNotIn("btn-control-reference", html)
+        self.assertNotIn("btn-invoice-detail", html)
+
     def test_fila_inline_mantiene_banco_y_productos(self):
         html = self._render_row(False)
         self.assertNotIn("detail-summary", html)

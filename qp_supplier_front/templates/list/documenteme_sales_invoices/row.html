@@ -35,9 +35,11 @@
     "T": ""
 } -%}
 
-{%- set can_add_po = row.nvtip_docu != "C" and row.nvfac_esta in ["E", "SO"] -%}
+{%- set supplier_blocked = row.supplier_not_registered -%}
+{%- set can_add_po = row.nvtip_docu != "C" and row.nvfac_esta in ["E", "SO"] and not supplier_blocked -%}
 {#- Un rechazo reversible se puede seleccionar para el revertir por lote. -#}
 {%- set row_select_disabled = row.auto_approve_processing
+    or supplier_blocked
     or (row.nvfac_esta == "PSA" and not can_super_approve)
     or row.nvfac_esta in ["A", "PA", "PR", "SR", "FE"]
     or (row.nvfac_esta == "R" and not row.revertible_rejection)
@@ -64,7 +66,7 @@
                 <span class="material-symbols-outlined" style="font-size:18px">add_circle</span>
             </button>
             {% endif %}
-        {% elif row.nvtip_docu != "C" and row.nvfac_esta not in ["A", "R", "BCC", "PA", "PR", "PSA", "SR"] %}
+        {% elif row.nvtip_docu != "C" and row.nvfac_esta not in ["A", "R", "BCC", "PA", "PR", "PSA", "SR"] and not supplier_blocked %}
             <button type="button" class="btn-control-purchase-order" data-name="{{ row.name }}" title="Asignar orden de compra" style="border:0;background:none;padding:0;color:#004D90;cursor:pointer;vertical-align:middle">
                 <span class="material-symbols-outlined" style="font-size:18px">add_circle</span>
             </button>
@@ -97,6 +99,7 @@
         {% endif %}
     </td>
     <td class="text-right" style="white-space:nowrap">
+        <fieldset{% if supplier_blocked %} disabled class="row-actions-disabled" style="border:0;margin:0;padding:0;min-width:0;opacity:.35"{% else %} style="border:0;margin:0;padding:0;min-width:0"{% endif %}>
         <button type="button" class="btn-control-timeline" style="color:{{ '#004D90' if row.has_unread_conversation else '#6c757d' }};border:0;background:none;padding:6px 8px;cursor:pointer;vertical-align:middle" title="Observaciones" data-name="{{ row.name }}">
             <span class="material-symbols-outlined" style="font-size:22px">comment</span>
         </button>
@@ -150,6 +153,7 @@
             <span class="material-symbols-outlined" style="font-size:22px">restart_alt</span>
         </button>
         {% endif %}
+        </fieldset>
         </td>
 </tr>
 <tr class="collapse" id="detail-{{ row.name.replace(':', '_') }}" data-parent="#accordion">
@@ -176,7 +180,7 @@
                         Factura de referencia:
                         {% if row.qp_ref_invoice %}
                         {{ row.qp_ref_invoice }}
-                        {% elif row.nvfac_esta == "SR" %}
+                        {% elif row.nvfac_esta == "SR" and not supplier_blocked %}
                         <button type="button" class="btn-control-reference" data-name="{{ row.name }}" title="Asignar factura de referencia" style="border:0;background:none;padding:0;color:#004D90;cursor:pointer;vertical-align:middle">
                             <span class="material-symbols-outlined" style="font-size:18px">add_circle</span>
                         </button>
@@ -239,7 +243,9 @@
                 <div class="detail-summary">
                     <div class="detail-summary-count">{{ row.orders_total }} orden(es) de compra</div>
                     <div class="detail-summary-hint">El detalle completo se abre en una ventana aparte.</div>
+                    {% if not supplier_blocked %}
                     <button type="button" class="btn btn-primary btn-sm btn-invoice-detail" data-name="{{ row.name }}" data-invoice="{{ row.nvfac_nume }}" data-tab="orders">Ver las {{ row.orders_total }} órdenes</button>
+                    {% endif %}
                 </div>
                 {% else %}
                 {% include "qp_supplier_front/templates/list/documenteme_sales_invoices/_oc_groups.html" %}
@@ -254,7 +260,9 @@
                         Libres: {{ row.receipts_free_count }} ({{ frappe.utils.fmt_money(row.receipts_free_total or 0, currency="COP") }})<br>
                         Reclamadas: {{ row.receipts_claimed_count }} ({{ frappe.utils.fmt_money(row.receipts_claimed_total or 0, currency="COP") }})
                     </div>
+                    {% if not supplier_blocked %}
                     <button type="button" class="btn btn-primary btn-sm btn-invoice-detail" data-name="{{ row.name }}" data-invoice="{{ row.nvfac_nume }}" data-tab="receipts">Seleccionar recepciones</button>
+                    {% endif %}
                 </div>
                 {% elif row.recepciones_detalle %}
                 {% include "qp_supplier_front/templates/list/documenteme_sales_invoices/_receipt_bank.html" %}
