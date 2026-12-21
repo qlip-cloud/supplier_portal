@@ -71,7 +71,7 @@ class TestResolveState(unittest.TestCase):
         self.assertEqual(resolve_state("A", "E", "031"), "R")
 
     def test_intermedio_respeta_avanzado(self):
-        for state in ("SO", "SR", "PSA", "BCC", "PA", "A", "R"):
+        for state in ("SO", "SR", "PSA", "BCC", "PA", "PR", "A", "R"):
             self.assertEqual(resolve_state(state, "E", "030"), state)
             self.assertEqual(resolve_state(state, "E", "032"), state)
 

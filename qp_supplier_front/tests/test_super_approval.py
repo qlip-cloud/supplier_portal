@@ -118,6 +118,14 @@ class TestTriggerAndEligibility(unittest.TestCase):
         self.assertTrue(is_super_approver(rows, "u1"))
         self.assertFalse(is_super_approver(rows, "otro"))
 
+    def test_es_superaprobador_ignora_mayusculas(self):
+        rows = normalize_rows([
+            _row("juan.rojas1@davita.com", threshold_percentage=5),
+        ])
+        self.assertTrue(
+            is_super_approver(rows, "Juan.Rojas1@davita.com")
+        )
+
 
 class TestClassify(unittest.TestCase):
 
@@ -129,6 +137,17 @@ class TestClassify(unittest.TestCase):
         self.assertTrue(info["requires_super_approval"])
         self.assertTrue(info["authorized"])
         self.assertFalse(info["blocked"])
+
+    def test_autorizado_ignora_mayusculas(self):
+        rows = normalize_rows([
+            _row("juan.rojas1@davita.com", threshold_percentage=10),
+        ])
+        info = classify(
+            rows, 5000, [{"name": "R1", "amount": 4400}],
+            user="Juan.Rojas1@davita.com",
+        )
+        self.assertTrue(info["requires_super_approval"])
+        self.assertTrue(info["authorized"])
 
     def test_pendiente_para_usuario_normal(self):
         rows = normalize_rows([_row("u1", threshold_percentage=10)])
@@ -242,6 +261,20 @@ class TestApproveGate(unittest.TestCase):
     def test_superaprobador_elegible_aprueba(self):
         rows = [_row("super1", threshold_percentage=10)]
         result, calls = self._run([_doc()], rows, current_user="super1")
+
+        self.assertEqual(len(result["approved"]), 1)
+        self.assertEqual(len(calls["sent"]), 1)
+        self.assertEqual(calls["pending"], [])
+
+    def test_superaprobador_elegible_con_mayusculas_aprueba(self):
+        # El login B2C entrega el correo con el casing del proveedor
+        # (p. ej. Juan.Rojas1@davita.com) mientras la config esta en minusculas.
+        rows = [_row("juan.rojas1@davita.com", threshold_percentage=5)]
+        result, calls = self._run(
+            [_doc(nvfac_esta=STATE_SUPER_APPROVAL)],
+            rows,
+            current_user="Juan.Rojas1@davita.com",
+        )
 
         self.assertEqual(len(result["approved"]), 1)
         self.assertEqual(len(calls["sent"]), 1)

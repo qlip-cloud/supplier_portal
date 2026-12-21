@@ -50,6 +50,17 @@ def _is_enabled(row):
     return str(value).strip().lower() not in ("0", "false", "")
 
 
+def _user_key(user):
+    """Clave de comparacion de usuario: el login B2C puede cambiar el casing.
+
+    El correo del claim de Azure puede venir con mayusculas
+    (p. ej. Juan.Rojas1@davita.com) mientras la configuracion y el User
+    local estan en minusculas. Los correos se comparan sin distinguir
+    mayusculas/minusculas.
+    """
+    return (user or "").strip().lower()
+
+
 def normalize_rows(rows):
     """Normaliza las filas de configuracion a dicts con numeros."""
     normalized = []
@@ -144,20 +155,24 @@ def _matches_percentage(row, diff_percent):
 def eligible_supervisors(rows, diff_amount, diff_percent):
     """Usuarios cuyos rangos cubren la diferencia (monto OR porcentaje)."""
     users = []
+    seen = set()
     for row in (rows or []):
         if _matches_amount(row, diff_amount) or _matches_percentage(
             row, diff_percent
         ):
-            if row["user"] not in users:
+            key = _user_key(row["user"])
+            if key not in seen:
+                seen.add(key)
                 users.append(row["user"])
     return users
 
 
 def is_super_approver(rows, user):
     """True si el usuario esta configurado como superaprobador activo."""
-    if not user:
+    key = _user_key(user)
+    if not key:
         return False
-    return any(row["user"] == user for row in (rows or []))
+    return any(_user_key(row["user"]) == key for row in (rows or []))
 
 
 def classify(rows, invoice_total, receipts, selected_names=None, user=None):
@@ -175,7 +190,11 @@ def classify(rows, invoice_total, receipts, selected_names=None, user=None):
         eligible_supervisors(rows, diff_amount, diff_percent)
         if required else []
     )
-    authorized = bool(user and user in supervisors)
+    user_key = _user_key(user)
+    authorized = bool(
+        user_key
+        and any(_user_key(supervisor) == user_key for supervisor in supervisors)
+    )
     return {
         "difference_amount": diff_amount,
         "difference_percentage": diff_percent,

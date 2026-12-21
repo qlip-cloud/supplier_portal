@@ -31,7 +31,7 @@ FINAL_STATE_BY_CODE = {
 # Estados locales que ya avanzaron el flujo propio (creacion en BC, proceso,
 # final, asignaciones especiales) y no deben retroceder ante un origen
 # intermedio. El re-sync solo los toca si el origen es final.
-ADVANCED_STATES = ("SO", "SR", "PSA", "BCC", "PA", "A", "R")
+ADVANCED_STATES = ("SO", "SR", "PSA", "BCC", "PA", "PR", "A", "R")
 
 # Estados terminales que no admiten ninguna interaccion: ni cambio de estado
 # (salvo la reapertura break-glass), ni reconciliacion de sync, ni historial,
