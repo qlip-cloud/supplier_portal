@@ -1,5 +1,19 @@
 $(document).ready(function () {
 
+    function documentemeBackend() {
+        var backend = String($("#area").attr("data-documenteme-backend") || "BC").toUpperCase();
+        return backend === "GP" ? "GP" : "BC";
+    }
+
+    function createdInBackendLabel() {
+        return "Creada en " + documentemeBackend();
+    }
+
+    function createdInBackendMessage(action) {
+        return "Las facturas creadas en " + documentemeBackend() +
+            " no se pueden " + action + ". Desmar\u00e1quelas para continuar.";
+    }
+
     var assignTargetDoc = null;
 
     function setAssignUsersMessage(message) {
@@ -216,7 +230,7 @@ $(document).ready(function () {
             return;
         }
         if (selectionHasBcInvoice()) {
-            frappe.msgprint("Las facturas creadas en BC no se pueden aprobar. Desmar\u00e1quelas para continuar.");
+            frappe.msgprint(createdInBackendMessage("aprobar"));
             return;
         }
 
@@ -242,7 +256,7 @@ $(document).ready(function () {
                     var approvedNames = (response.data && response.data.approved || []).map(function (item) {
                         return item.name;
                     });
-                    var backendUsed = (response.data && response.data.backend) || "BC";
+                    var backendUsed = (response.data && response.data.backend) || documentemeBackend();
                     var badgeText = backendUsed === "GP" ? "Creada en GP" : "Creada en BC";
                     // Al aprobar se limpia la asignacion: la factura deja de
                     // verse para los roles restringidos (Sede/Compras). Para
@@ -469,7 +483,7 @@ $(document).ready(function () {
             return;
         }
         if (selectionHasBcInvoice()) {
-            frappe.msgprint("Las facturas creadas en BC no se pueden rechazar. Desmar\u00e1quelas para continuar.");
+            frappe.msgprint(createdInBackendMessage("rechazar"));
             return;
         }
 
@@ -740,7 +754,7 @@ $(document).ready(function () {
         "E": "En Validación",
         "V": "Lista para Registro",
         "R": "Rechazada",
-        "BCC": "Creada en BC",
+        "BCC": createdInBackendLabel(),
         "PA": "En proceso de aprobaci\u00f3n",
         "PR": "En proceso de rechazo",
         "PSA": "Por Autorización",
@@ -1715,10 +1729,12 @@ $(document).ready(function () {
             resetRevertCreationModal();
             revertCreationTargetDoc = docName;
             revertCreationMode = data.mode || "local";
-            if (revertCreationMode === "requires_bc") {
+            if (data.message) {
                 $("#revert-creation-bc-note")
-                    .text(data.message || "")
+                    .text(data.message)
                     .show();
+            }
+            if (revertCreationMode === "requires_bc") {
                 $("#revert-creation-force-wrap").show();
             }
             $("#revert_creation_doc").val(docName);
@@ -1778,10 +1794,12 @@ $(document).ready(function () {
             if (skippedHtml) {
                 $("#revert-creation-preview").html(skippedHtml).show();
             }
-            if (data.bc_pending) {
+            if (data.message) {
                 $("#revert-creation-bc-note")
-                    .text(data.message || "")
+                    .text(data.message)
                     .show();
+            }
+            if (data.bc_pending) {
                 $("#revert-creation-force-wrap").show();
             }
             $("#revert_creation_modal").modal("show");
@@ -2578,7 +2596,6 @@ $(document).ready(function () {
             "E": "En Validación",
             "V": "Lista para Registro",
             "R": "Rechazada",
-            "BCC": "Creada en GP",
             "PA": "En proceso de aprobaci\u00f3n",
             "PR": "En proceso de rechazo",
             "PSA": "Por Autorización",

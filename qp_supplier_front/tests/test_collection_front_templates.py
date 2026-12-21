@@ -147,6 +147,13 @@ class TestCollectionFrontTemplates(unittest.TestCase):
         self.assertIn("btn-control-assign", html)
         self.assertIn("Creada en BC", html)
 
+    def test_bcc_usa_backend_gp_en_etiqueta(self):
+        row = _row()
+        row["qp_status"] = "BCC"
+        html = self._render_list([row], documenteme_backend="GP")
+        self.assertIn("Creada en GP", html)
+        self.assertNotIn("Creada en BC", html)
+
     def test_estados_y_clases(self):
         row = _row()
         row["qp_status"] = "R"
@@ -187,6 +194,22 @@ class TestCollectionFrontTemplates(unittest.TestCase):
         self.assertIn('id="assign-document"', content)
         self.assertIn('data-can-see-all', content)
         self.assertIn('data-is-administrator', content)
+        self.assertIn(
+            'data-documenteme-backend="{{ documenteme_backend }}"', content)
+        self.assertIn(
+            'Creada en {{ "GP" if documenteme_backend == "GP" else "BC" }}',
+            content,
+        )
+        js_path = os.path.join(
+            APP_ROOT, "qp_supplier_front", "www", "monitor", "collection",
+            "index.js",
+        )
+        with open(js_path, "r") as handler:
+            js = handler.read()
+        self.assertNotIn(
+            "Las facturas creadas en BC no se pueden aprobar", js)
+        self.assertNotIn(
+            "Las facturas creadas en BC no se pueden rechazar", js)
 
     def test_sidebar_collection_sin_contexto_supplier(self):
         path = os.path.join(

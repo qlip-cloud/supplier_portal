@@ -31,6 +31,8 @@ MODE_LOCAL = "local"
 
 MODE_REQUIRES_BC = "requires_bc"
 
+MODE_REQUIRES_GP = "requires_gp"
+
 BC_OUTCOME_DELETED = "deleted"
 BC_OUTCOME_NOT_FOUND = "not_found"
 BC_OUTCOME_ERROR = "error"
@@ -44,6 +46,21 @@ BC_PENDING_MESSAGE = (
     "eliminarla en BC; si BC no confirma la eliminacion, solo un Administrator "
     "podra forzar la reversion."
 )
+
+GP_PENDING_MESSAGE = (
+    "Esta factura fue creada por nosotros en GP. Al revertir se desvinculara "
+    "el documento GP localmente."
+)
+
+
+def backend_label(backend="BC"):
+    return "GP" if str(backend or "BC").strip().upper() == "GP" else "BC"
+
+
+def build_pending_message(backend="BC"):
+    if backend_label(backend) == "GP":
+        return GP_PENDING_MESSAGE
+    return BC_PENDING_MESSAGE
 
 
 def can_force_revert(user_roles):
@@ -100,25 +117,29 @@ def can_offer_revert(state):
     return (state or "") == STATE_CREATED_BC
 
 
-def revert_skip_reason(state):
+def revert_skip_reason(state, backend="BC"):
     """Motivo por el que la factura no se puede revertir, o "" si si puede."""
     if (state or "") != STATE_CREATED_BC:
         return (
-            "La factura no esta creada en BC (estado actual: {})".format(
-                state or "-"
+            "La factura no esta creada en {} (estado actual: {})".format(
+                backend_label(backend), state or "-"
             )
         )
     return ""
 
 
-def classify_revert(has_creation):
-    """Clasifica la reversion segun exista o no creacion local en BC.
+def classify_revert(has_creation, backend="BC"):
+    """Clasifica la reversion segun exista o no creacion local y el backend.
 
     has_creation debe ser True si existe `qp_SP_PurchaseInvoice` o
     `qp_SP_PurchaseInvoiceBC` para la factura. Ante duda se espera True:
-    fail-safe (no se revierte localmente lo que pudo crearse en BC).
+    fail-safe (no se revierte localmente lo que pudo crearse).
     """
-    return MODE_REQUIRES_BC if has_creation else MODE_LOCAL
+    if not has_creation:
+        return MODE_LOCAL
+    if backend_label(backend) == "GP":
+        return MODE_REQUIRES_GP
+    return MODE_REQUIRES_BC
 
 
 def build_local_revert_fields():
@@ -151,22 +172,30 @@ def is_manual_only(doc):
     return bool(value)
 
 
-def build_history_message(motive):
+def build_history_message(motive, backend="BC"):
     """Entrada de historial para la reversion local."""
     return (
-        "Factura revertida manualmente de Creada en BC al estado En Validación. "
+        "Factura revertida manualmente de Creada en {} al estado En Validación. "
         "Motivo: {}"
-    ).format(clean_motive(motive))
+    ).format(backend_label(backend), clean_motive(motive))
 
 
 def build_created_history_message(old_bc_number, motive, bc_notified=False,
-                                  bc_forced=False):
-    """Entrada de historial para la reversion con documento BC desvinculado.
+                                  bc_forced=False, backend="BC"):
+    """Entrada de historial para la reversion con documento desvinculado.
 
     - notificado: BC confirmo la eliminacion (2xx).
     - forzado: un Administrator forzo la reversion sin confirmacion de BC.
     - pendiente: no aplica aviso BC (p. ej. flujo GP) o no hubo notificador.
     """
+    label = backend_label(backend)
+    head = (
+        "Factura revertida manualmente de Creada en {} al estado En Validación"
+    ).format(label)
+    if label == "GP":
+        return (
+            "{} (documento GP {} desvinculado). Motivo: {}."
+        ).format(head, old_bc_number or "-", clean_motive(motive))
     if bc_notified:
         status = "Aviso a BC: notificado."
     elif bc_forced:
@@ -177,9 +206,8 @@ def build_created_history_message(old_bc_number, motive, bc_notified=False,
     else:
         status = "Aviso a BC: pendiente (servicio no disponible)."
     return (
-        "Factura revertida manualmente de Creada en BC al estado En Validación "
-        "(documento BC {} desvinculado). Motivo: {}. {}"
-    ).format(old_bc_number or "-", clean_motive(motive), status)
+        "{} (documento BC {} desvinculado). Motivo: {}. {}"
+    ).format(head, old_bc_number or "-", clean_motive(motive), status)
 
 
 def build_created_unlink_plan(old_bc_number, invoice_exists, pibc_names):

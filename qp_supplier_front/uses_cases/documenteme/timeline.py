@@ -55,8 +55,15 @@ STATE_LABELS = {
 }
 
 
-def state_label(code):
-    return STATE_LABELS.get(code or "", "") or (code or "-")
+def backend_label(backend="BC"):
+    return "GP" if str(backend or "BC").strip().upper() == "GP" else "BC"
+
+
+def state_label(code, backend="BC"):
+    code = code or ""
+    if code == "BCC":
+        return "Creada en {}".format(backend_label(backend))
+    return STATE_LABELS.get(code, "") or (code or "-")
 
 
 def build_creation_entry(state, user, now):
@@ -70,12 +77,13 @@ def build_creation_entry(state, user, now):
     }
 
 
-def build_state_entry(old_state, new_state, user, now, origin=None):
+def build_state_entry(old_state, new_state, user, now, origin=None,
+                      backend="BC"):
     origin = origin or current_origin()
     return {
         "type": ENTRY_STATE,
         "message": "Cambio de estado: {0} -> {1}".format(
-            state_label(old_state), state_label(new_state)
+            state_label(old_state, backend), state_label(new_state, backend)
         ),
         "old_state": old_state or None,
         "new_state": new_state or None,
@@ -134,7 +142,8 @@ def user_assignment_message(new_labels, previous_labels):
         assigned, ", ".join(previous))
 
 
-def build_documenteme_entry(code, previous_state, current_state, user, now):
+def build_documenteme_entry(code, previous_state, current_state, user, now,
+                            backend="BC"):
     """Entrada de historial que registra un dato traido por la sincronizacion.
 
     Deja constancia de que el `nvfac_ueve` (o el estado final) lo reporto
@@ -148,8 +157,8 @@ def build_documenteme_entry(code, previous_state, current_state, user, now):
     code = (code or "").strip()
     event_state = DOCUMENTEME_EVENT_STATES.get(code)
     label = (
-        state_label(current_state)
-        or state_label(event_state)
+        state_label(current_state, backend)
+        or state_label(event_state, backend)
         or (current_state or "")
     )
     if code:
@@ -162,7 +171,8 @@ def build_documenteme_entry(code, previous_state, current_state, user, now):
         )
     if (previous_state or "") != (current_state or ""):
         message += " Cambio de estado: {0} -> {1}.".format(
-            state_label(previous_state), state_label(current_state)
+            state_label(previous_state, backend),
+            state_label(current_state, backend),
         )
     return {
         "type": ENTRY_DOCUMENTEME,

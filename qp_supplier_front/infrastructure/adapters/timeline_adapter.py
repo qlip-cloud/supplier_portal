@@ -59,6 +59,14 @@ def _now_str(now=None):
     return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _current_backend():
+    try:
+        from qp_supplier_front.services.flow_config import get_sync_backend
+        return get_sync_backend()
+    except Exception:
+        return "BC"
+
+
 def _insert_row(parent_name, entry, frappe=None):
     """Inserta una fila del timeline como child de qp_SP_DocumentDetail.
 
@@ -238,13 +246,14 @@ class RealTimelineAdapter(object):
         de alertas con `entry_by = "Documenteme"`.
         """
         entry = build_documenteme_entry(
-            code, previous_state, current_state, "Documenteme", _now_str(now)
+            code, previous_state, current_state, "Documenteme", _now_str(now),
+            backend=_current_backend(),
         )
         entry["name"] = _insert_row(doc_name, entry, self._frappe)
         return entry
 
     def set_state(self, doc_name, new_state, extra_fields=None, user=None, now=None,
-                  old_state=None, origin=None):
+                  old_state=None, origin=None, backend=None):
         frappe = self._frappe
 
         if old_state is None:
@@ -257,6 +266,7 @@ class RealTimelineAdapter(object):
         entry = build_state_entry(
             old_state, new_state, _user_name(user, frappe), _now_str(now),
             origin=origin,
+            backend=backend or _current_backend(),
         )
         _insert_row(doc_name, entry, frappe)
         return entry

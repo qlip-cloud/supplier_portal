@@ -393,3 +393,10 @@ class TestDocumentemeEntry(unittest.TestCase):
         entry = build_documenteme_entry(
             "", "E", "A", "Documenteme", "2026-01-01 00:00:00")
         self.assertIn("estado Aprobado", entry["message"])
+
+    def test_bcc_reporta_backend_gp(self):
+        entry = build_documenteme_entry(
+            "", "V", "BCC", "Documenteme", "2026-01-01 00:00:00",
+            backend="GP")
+        self.assertIn("Creada en GP", entry["message"])
+        self.assertNotIn("BC", entry["message"])

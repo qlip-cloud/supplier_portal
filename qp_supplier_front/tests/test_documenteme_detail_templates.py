@@ -94,17 +94,18 @@ def _row(limited):
 
 class TestDetailTemplates(unittest.TestCase):
 
-    def _render_row(self, limited, row=None, can_assign_bc=False):
+    def _render_row(self, limited, row=None, can_assign_bc=False, backend="BC"):
         template = _env().get_template(
             "qp_supplier_front/templates/list/documenteme_sales_invoices/"
             "row.html")
         return template.render(
             row=row or _row(limited),
             frappe=_Frappe(),
-            documenteme_backend="BC",
+            documenteme_backend=backend,
             can_super_approve=True,
             can_reassign=True,
             can_assign_bc=can_assign_bc,
+            can_revert_creation=True,
             is_sede_documenteme=False,
         )
 
@@ -163,6 +164,18 @@ class TestDetailTemplates(unittest.TestCase):
         html = self._render_row(True, row=row)
         self.assertIn("Procesando", html)
         self.assertNotIn("En aprobación", html)
+
+    def test_fila_bcc_muestra_backend_configurado(self):
+        row = _row(False)
+        row["nvfac_esta"] = "BCC"
+        html_gp = self._render_row(False, row=row, backend="GP")
+        self.assertIn("Creada en GP", html_gp)
+        self.assertNotIn("Creada en BC", html_gp)
+        self.assertIn("Revertir creación en GP", html_gp)
+
+        html_bc = self._render_row(False, row=row, backend="BC")
+        self.assertIn("Creada en BC", html_bc)
+        self.assertIn("Revertir creación en BC", html_bc)
 
     def test_fila_inline_mantiene_banco_y_productos(self):
         html = self._render_row(False)

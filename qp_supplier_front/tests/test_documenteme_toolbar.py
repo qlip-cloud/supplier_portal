@@ -77,6 +77,27 @@ class TestDocumentemeToolbar(unittest.TestCase):
             1,
         )
 
+    def test_mensajes_bcc_siguen_al_backend_configurado(self):
+        with open(TEMPLATE_PATH, "r") as template:
+            content = template.read()
+        self.assertIn('data-documenteme-backend="{{ documenteme_backend }}"', content)
+        self.assertIn(
+            'Creada en {{ "GP" if documenteme_backend == "GP" else "BC" }}',
+            content,
+        )
+        js_path = os.path.join(
+            APP_ROOT, "qp_supplier_front", "www", "monitor",
+            "documenteme", "index.js",
+        )
+        with open(js_path, "r") as handler:
+            js = handler.read()
+        self.assertNotIn(
+            "Las facturas creadas en BC no se pueden aprobar", js)
+        self.assertNotIn(
+            "Las facturas creadas en BC no se pueden rechazar", js)
+        self.assertNotIn('"BCC": "Creada en GP"', js)
+        self.assertNotIn('"BCC": "Creada en BC"', js)
+
 
 if __name__ == "__main__":
     unittest.main()

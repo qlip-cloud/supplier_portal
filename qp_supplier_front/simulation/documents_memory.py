@@ -835,7 +835,17 @@ def memory_consume_receipts(store, doc, receipt_names):
             store.set_value("qp_SP_PurchaseReceipt", name, "qp_invoice", invoice_number)
 
 
-def memory_mark_duplicate_registered(store, doc, error, now):
+def _memory_backend(store):
+    rows = store.query("qp_SP_MasterSetup")
+    value = (rows[0].get("documenteme_backend") if rows else None) or ""
+    return "GP" if str(value).strip().upper() == "GP" else "BC"
+
+
+def memory_mark_duplicate_registered(store, doc, error, now, backend=None):
+    label = "GP" if (
+        str(backend or "").strip().upper() == "GP"
+        or (not backend and _memory_backend(store) == "GP")
+    ) else "BC"
     old_state = store.get_value(
         "qp_SP_DocumentDetail", doc.get("name"), "nvfac_esta"
     )
@@ -846,9 +856,11 @@ def memory_mark_duplicate_registered(store, doc, error, now):
     memory_clear_assignment(store, doc)
     store.insert("qp_SP_Alert", {
         "parent": doc.get("name"),
-        "alert_message": ("La factura ya existe en BC; se detuvo el reintento. "
-                          "No se pudo obtener el codigo BC para enlazar su confirmacion. "
-                          "Error: {}".format(error or "")),
+        "alert_message": (
+            "La factura ya existe en {0}; se detuvo el reintento. "
+            "No se pudo obtener el codigo {0} para enlazar su confirmacion. "
+            "Error: {1}".format(label, error or "")
+        ),
         "alert_type": "ErrorUrgente",
         "status": "Abierta",
         "alert_date": now or _now_str(),

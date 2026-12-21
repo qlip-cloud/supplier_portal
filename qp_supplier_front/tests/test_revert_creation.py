@@ -117,6 +117,20 @@ class TestPureCore(unittest.TestCase):
         )
         self.assertIn("forzado por Administrator", forced)
 
+    def test_skip_reason_backend_gp(self):
+        self.assertIn("creada en GP", revert_skip_reason("E", backend="GP"))
+        self.assertNotIn("BC", revert_skip_reason("E", backend="GP"))
+
+    def test_mensajes_de_historial_gp_no_nombran_bc(self):
+        message = build_created_history_message(
+            "0001", "reversion GP", backend="GP")
+        self.assertIn("Creada en GP", message)
+        self.assertIn("documento GP 0001", message)
+        self.assertNotIn("BC", message)
+        local = build_history_message("reversion GP", backend="GP")
+        self.assertIn("Creada en GP", local)
+        self.assertNotIn("BC", local)
+
     def test_gate_resultado_bc(self):
         self.assertEqual(
             reversal_outcome({"outcome": "deleted"}), "deleted"
@@ -833,10 +847,9 @@ class TestRevertCreationBcIntegration(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertTrue(doc.saved)
         self.assertIsNone(db.s["invoice_id"])
-        self.assertIn(
-            "Aviso a BC: pendiente",
-            timeline.add_assignment.call_args[0][1],
-        )
+        message = timeline.add_assignment.call_args[0][1]
+        self.assertIn("Creada en GP", message)
+        self.assertNotIn("BC", message)
         self.assertEqual(response.call_args[0][0], 200)
 
 

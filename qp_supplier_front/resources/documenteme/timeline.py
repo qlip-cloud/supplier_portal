@@ -247,7 +247,9 @@ def on_document_before_save(doc, method):
         doc.append(
             "timeline",
             build_state_entry(
-                old_state, new_state, user, now, origin=current_origin()
+                old_state, new_state, user, now,
+                origin=current_origin(),
+                backend=get_sync_backend(),
             ),
         )
 

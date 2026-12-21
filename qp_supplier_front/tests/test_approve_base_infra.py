@@ -93,6 +93,20 @@ class TestMarkDuplicateRegistered(unittest.TestCase):
         self.assertIn("No se pudo obtener el codigo BC", message)
         self.assertIn(self.ERROR, message)
 
+    def test_alerta_duplicado_gp_nombra_gp(self):
+        frappe_mock = MagicMock()
+        doc = {"name": "DOC1", "nvfac_nume": "FAC001"}
+        mocks = self._patched(frappe_mock)
+        infra.mark_duplicate_registered(
+            doc, self.ERROR, self.NOW, backend="GP")
+
+        parent, message, now_arg = mocks["insert_alert"].call_args[0]
+        self.assertEqual(parent, "DOC1")
+        self.assertIn("en GP", message)
+        self.assertIn("codigo GP", message)
+        self.assertNotIn("BC", message)
+        self.assertIn(self.ERROR, message)
+
     def test_no_crea_referencia_ni_marca_registrado(self):
         frappe_mock = MagicMock()
         doc = {"name": "DOC1", "nvfac_nume": "FAC001"}

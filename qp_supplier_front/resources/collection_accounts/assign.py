@@ -32,6 +32,7 @@ from qp_supplier_front.services.documenteme_access import (
     can_assign_bc_invoices,
     can_reassign_documenteme,
 )
+from qp_supplier_front.services.flow_config import get_sync_backend
 
 PURCHASE_INVOICE = "qp_SP_PurchaseInvoice"
 ASSIGNED_USERS_DOCTYPE = "qp_SP_PurchaseInvoiceAssignedUser"
@@ -243,7 +244,9 @@ def assign(doc_names, users=None, user=None):
         if bc_forbidden:
             response(
                 403,
-                "Solo un administrador puede asignar facturas creadas en BC",
+                "Solo un administrador puede asignar facturas creadas en {}".format(
+                    get_sync_backend()
+                ),
                 {"forbidden": bc_forbidden},
             )
             return

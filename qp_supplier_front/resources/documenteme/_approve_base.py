@@ -1603,22 +1603,24 @@ def mark_pending_super(doc, classification, requested_by, now):
     doc["nvfac_esta"] = STATE_SUPER_APPROVAL
 
 
-def mark_duplicate_registered(doc, error, now):
-    """Marca una factura duplicada como creada en BC y detiene el reintento.
+def mark_duplicate_registered(doc, error, now, backend="BC"):
+    """Marca una factura duplicada como creada en el backend y frena el reintento.
 
-    Al recibir "Ya existe la factura de compra..." de BC, el codigo BC no es
+    Al recibir "Ya existe la factura de compra..." de BC o GP, el codigo no es
     recuperable: se detiene el reintento de creacion, se fija la factura en
-    "BCC" (Creada en BC) y se inserta una alerta indicando que falta el codigo
-    BC, para gestion manual. No se crea la referencia (qp_SP_PurchaseInvoice /
+    "BCC" y se inserta una alerta indicando que falta el codigo del backend,
+    para gestion manual. No se crea la referencia (qp_SP_PurchaseInvoice /
     qp_SP_PurchaseInvoiceBC) porque un invoice_id falso romperia el enlace de
     la confirmacion externa.
     """
     from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
         RealTimelineAdapter,
     )
+    backend_label = "GP" if str(backend or "BC").strip().upper() == "GP" else "BC"
     RealTimelineAdapter(frappe_module=frappe).set_state(
         doc.get("name"), "BCC",
         extra_fields={"qp_reverted_manual_only": 0},
+        backend=backend_label,
     )
     doc["nvfac_esta"] = "BCC"
     resolve_open_alerts(doc.get("name"))
@@ -1626,13 +1628,23 @@ def mark_duplicate_registered(doc, error, now):
     insert_alert(
         doc.get("name"),
         (
-            "La factura ya existe en BC; se detuvo el reintento. "
-            "No se pudo obtener el codigo BC para enlazar su confirmacion. "
-            "Error: {}".format(error)
+            "La factura ya existe en {0}; se detuvo el reintento. "
+            "No se pudo obtener el codigo {0} para enlazar su confirmacion. "
+            "Error: {1}".format(backend_label, error)
         ),
         now,
         alert_type="ErrorUrgente",
     )
+
+
+def _mark_duplicate_for_backend(backend):
+    """Envoltorio con el backend fijado para conservar la firma del core."""
+    def mark(doc, error, now):
+        return mark_duplicate_registered(
+            doc, error, now, backend=backend
+        )
+
+    return mark
 
 
 def send_purchase_invoice_request(endpoint_code, payload):
@@ -2281,6 +2293,9 @@ def approve_documents_core(doc_names, send_request_fn=None, force=False,
             doc, is_delivery_order
         )
     sync_flow = "GP" if backend == "GP" else "BC"
+    mark_duplicate_fn = cb.get("mark_duplicate_registered_fn")
+    if mark_duplicate_fn is None:
+        mark_duplicate_fn = _mark_duplicate_for_backend(sync_flow)
     persist_invoice_fn = cb.get("persist_invoice_fn")
     if persist_invoice_fn is None:
         persist_invoice_fn = _persist_for_backend(sync_flow)
@@ -2337,8 +2352,7 @@ def approve_documents_core(doc_names, send_request_fn=None, force=False,
         persist_invoice_fn=persist_invoice_fn,
         mark_registered_fn=cb.get("mark_registered_fn", mark_registered),
         mark_error_fn=cb.get("mark_error_fn", mark_error),
-        mark_duplicate_registered_fn=cb.get(
-            "mark_duplicate_registered_fn", mark_duplicate_registered),
+        mark_duplicate_registered_fn=mark_duplicate_fn,
         commit_fn=frappe.db.commit,
         now=_make_now(),
         force=force,

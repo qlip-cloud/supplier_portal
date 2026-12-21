@@ -46,6 +46,7 @@ from qp_supplier_front.resources.documenteme.revert_common import (
     has_revert_permission,
 )
 from qp_supplier_front.resources.response import handler as response
+from qp_supplier_front.services.flow_config import get_sync_backend
 from qp_supplier_front.uses_cases.documenteme.revert_common import (
     clean_motive,
 )
@@ -54,10 +55,13 @@ from qp_supplier_front.uses_cases.documenteme.revert_creation import (
     BC_PENDING_MESSAGE,
     MODE_LOCAL,
     MODE_REQUIRES_BC,
+    MODE_REQUIRES_GP,
+    backend_label,
     build_blocked_bc_reason,
     build_created_history_message,
     build_history_message,
     build_local_revert_fields,
+    build_pending_message,
     can_force_revert,
     classify_revert,
     requires_force,
@@ -72,6 +76,15 @@ PURCHASE_INVOICE_BC = "qp_SP_PurchaseInvoiceBC"
 
 def _has_permission(user_roles):
     return has_revert_permission(user_roles)
+
+
+def _resolve_backend(doc_name):
+    """Backend de la factura (qp_sync_flow de la PI) o el configurado global."""
+    flow = frappe.db.get_value(PURCHASE_INVOICE, doc_name, "qp_sync_flow")
+    flow = str(flow or "").strip().upper()
+    if flow in ("BC", "GP"):
+        return flow
+    return get_sync_backend()
 
 
 def _clean_motive(motive):
@@ -146,10 +159,10 @@ def _skip_entry(doc, reason):
     }
 
 
-def _build_message(reverted, skipped):
+def _build_message(reverted, skipped, backend="BC"):
     if not skipped:
-        return "Creacion en BC revertida para {} factura(s)".format(
-            len(reverted)
+        return "Creacion en {} revertida para {} factura(s)".format(
+            backend_label(backend), len(reverted)
         )
     numbers = ", ".join(
         str(item.get("nvfac_nume") or item.get("name"))
@@ -229,7 +242,10 @@ def validate(doc_names=None, doc_name=None):
     try:
         if not _has_permission(frappe.get_roles()):
             response(
-                403, "No tiene permisos para revertir la creacion en BC"
+                403,
+                "No tiene permisos para revertir la creacion en {}".format(
+                    backend_label(get_sync_backend())
+                ),
             )
             return
 
@@ -243,10 +259,12 @@ def validate(doc_names=None, doc_name=None):
         revertible = []
         skipped = []
         bc_pending = False
+        pending_message = ""
 
         for name in names:
             doc = frappe.get_doc(DOCUMENT_DETAIL, name)
-            reason = revert_skip_reason(doc.get("nvfac_esta"))
+            flow = _resolve_backend(doc.get("name"))
+            reason = revert_skip_reason(doc.get("nvfac_esta"), flow)
             entry = {
                 "name": doc.name,
                 "nvfac_nume": doc.get("nvfac_nume"),
@@ -257,10 +275,13 @@ def validate(doc_names=None, doc_name=None):
                 skipped.append(entry)
                 continue
 
-            mode = classify_revert(_has_creation(doc.get("name")))
+            mode = classify_revert(_has_creation(doc.get("name")), flow)
             entry["mode"] = mode
             if mode == MODE_REQUIRES_BC:
                 bc_pending = True
+                pending_message = BC_PENDING_MESSAGE
+            elif mode == MODE_REQUIRES_GP:
+                pending_message = build_pending_message("GP")
             revertible.append(entry)
 
         data = {
@@ -268,8 +289,8 @@ def validate(doc_names=None, doc_name=None):
             "skipped": skipped,
             "bc_pending": bc_pending,
         }
-        if bc_pending:
-            data["message"] = BC_PENDING_MESSAGE
+        if pending_message:
+            data["message"] = pending_message
         response(200, "ok", data)
 
     except Exception as error:
@@ -283,7 +304,10 @@ def preview(doc_name):
     try:
         if not _has_permission(frappe.get_roles()):
             response(
-                403, "No tiene permisos para revertir la creacion en BC"
+                403,
+                "No tiene permisos para revertir la creacion en {}".format(
+                    backend_label(get_sync_backend())
+                ),
             )
             return
 
@@ -292,15 +316,16 @@ def preview(doc_name):
             return
 
         doc = frappe.get_doc(DOCUMENT_DETAIL, doc_name)
-        reason = revert_skip_reason(doc.get("nvfac_esta"))
+        flow = _resolve_backend(doc.get("name"))
+        reason = revert_skip_reason(doc.get("nvfac_esta"), flow)
         if reason:
             response(400, reason)
             return
 
-        mode = classify_revert(_has_creation(doc.get("name")))
+        mode = classify_revert(_has_creation(doc.get("name")), flow)
         data = {"mode": mode, "state": doc.get("nvfac_esta")}
-        if mode == MODE_REQUIRES_BC:
-            data["message"] = BC_PENDING_MESSAGE
+        if mode in (MODE_REQUIRES_BC, MODE_REQUIRES_GP):
+            data["message"] = build_pending_message(flow)
         response(200, "ok", data)
 
     except Exception as error:
@@ -324,7 +349,10 @@ def revert_creation(doc_name=None, motive=None, doc_names=None, force=None):
         user_roles = frappe.get_roles()
         if not _has_permission(user_roles):
             response(
-                403, "No tiene permisos para revertir la creacion en BC"
+                403,
+                "No tiene permisos para revertir la creacion en {}".format(
+                    backend_label(get_sync_backend())
+                ),
             )
             return
 
@@ -352,12 +380,13 @@ def revert_creation(doc_name=None, motive=None, doc_names=None, force=None):
 
         for name in names:
             doc = frappe.get_doc(DOCUMENT_DETAIL, name)
-            reason = revert_skip_reason(doc.get("nvfac_esta"))
+            flow = _resolve_backend(doc.get("name"))
+            reason = revert_skip_reason(doc.get("nvfac_esta"), flow)
             if reason:
                 skipped.append(_skip_entry(doc, reason))
                 continue
 
-            mode = classify_revert(_has_creation(doc.get("name")))
+            mode = classify_revert(_has_creation(doc.get("name")), flow)
             modes[doc.get("name")] = mode
 
             if mode == MODE_REQUIRES_BC:
@@ -391,11 +420,26 @@ def revert_creation(doc_name=None, motive=None, doc_names=None, force=None):
                         motive,
                         bc_notified=bc_notified,
                         bc_forced=bc_forced,
+                        backend="BC",
+                    ),
+                )
+            elif mode == MODE_REQUIRES_GP:
+                old_number = _apply_created_unlink(doc)
+                _apply_local_revert(doc)
+                _history(
+                    doc.get("name"),
+                    build_created_history_message(
+                        old_number,
+                        motive,
+                        backend="GP",
                     ),
                 )
             else:
                 _apply_local_revert(doc)
-                _history(doc.get("name"), build_history_message(motive))
+                _history(
+                    doc.get("name"),
+                    build_history_message(motive, backend=flow),
+                )
 
             reverted.append(doc.get("name"))
 
@@ -410,7 +454,10 @@ def revert_creation(doc_name=None, motive=None, doc_names=None, force=None):
         if len(names) == 1 and reverted:
             data["mode"] = modes.get(reverted[0], MODE_LOCAL)
 
-        message = _build_message(reverted, skipped)
+        message_backend = (
+            _resolve_backend(reverted[0]) if reverted else get_sync_backend()
+        )
+        message = _build_message(reverted, skipped, backend=message_backend)
         # Compatibilidad del flujo individual: si la unica factura no es
         # revertible, conservar el motivo puntual en lugar del mensaje de lote.
         if not reverted and len(names) == 1 and skipped:
@@ -422,5 +469,8 @@ def revert_creation(doc_name=None, motive=None, doc_names=None, force=None):
     except Exception as error:
         frappe.db.rollback()
         response(
-            500, "Error al revertir la creacion en BC: {}".format(str(error))
+            500,
+            "Error al revertir la creacion en {}: {}".format(
+                backend_label(get_sync_backend()), str(error)
+            ),
         )

@@ -3,6 +3,7 @@
     "C": "NC",
     "D": "ND"
 } -%}
+{%- set backend_label = "GP" if (documenteme_backend|default("BC")) == "GP" else "BC" -%}
 
 {%- set status_class = {
     "A": "status-paid",
@@ -24,7 +25,7 @@
     "E": "En Validación",
     "V": "Lista para Registro",
     "R": "Rechazada",
-    "BCC": "Creada en BC",
+    "BCC": "Creada en " ~ backend_label,
     "PA": "En proceso de aprobación",
     "PR": "En proceso de rechazo",
     "PSA": "Por Autorización",
@@ -80,7 +81,7 @@
     <td>{{ frappe.utils.fmt_money(row.total or 0, currency=row.currency or "COP") }}</td>
     <td>
         {% if row.qp_status == "BCC" %}
-            <span class="status-badge status-default">{{ "Creada en GP" if documenteme_backend == "GP" else "Creada en BC" }}</span>
+            <span class="status-badge status-default">Creada en {{ backend_label }}</span>
         {% else %}
             <span class="status-badge {{ status_class.get(row.qp_status, 'status-default') }}">{{ estado_labels.get(row.qp_status, "") }}</span>
         {% endif %}

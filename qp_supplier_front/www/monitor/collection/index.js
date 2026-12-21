@@ -1,5 +1,15 @@
 $(document).ready(function () {
 
+    function documentemeBackend() {
+        var backend = String($("#area").attr("data-documenteme-backend") || "BC").toUpperCase();
+        return backend === "GP" ? "GP" : "BC";
+    }
+
+    function createdInBackendMessage(action) {
+        return "Las facturas creadas en " + documentemeBackend() +
+            " no se pueden " + action + ". Desmar\u00e1quelas para continuar.";
+    }
+
     // Paginacion propia contra render_more (el paginador global de
     // qp_supplier_front.js pertenece a documenteme). Se conserva el filtro
     // propio .ci-filter para no disparar filter_init() global.
@@ -455,7 +465,7 @@ $(document).ready(function () {
             return;
         }
         if (selectionHasBcInvoice()) {
-            frappe.msgprint("Las facturas creadas en BC no se pueden aprobar. Desmar\u00e1quelas para continuar.");
+            frappe.msgprint(createdInBackendMessage("aprobar"));
             return;
         }
 
@@ -480,7 +490,7 @@ $(document).ready(function () {
                     var approvedNames = ((response.data && response.data.approved) || []).map(function (item) {
                         return item.name;
                     });
-                    var backendUsed = (response.data && response.data.backend) || "BC";
+                    var backendUsed = (response.data && response.data.backend) || documentemeBackend();
                     var badgeText = backendUsed === "GP" ? "Creada en GP" : "Creada en BC";
                     $('tbody input[name="seleccion"]:checked').each(function () {
                         var $row = $(this).closest("tr");
@@ -544,7 +554,7 @@ $(document).ready(function () {
             return;
         }
         if (selectionHasBcInvoice()) {
-            frappe.msgprint("Las facturas creadas en BC no se pueden rechazar. Desmar\u00e1quelas para continuar.");
+            frappe.msgprint(createdInBackendMessage("rechazar"));
             return;
         }
         $("#reject_invoice_motive").modal("show");

@@ -51,6 +51,12 @@ class TestPureCore(unittest.TestCase):
         self.assertEqual(entry["message"],
                          "Cambio de estado: En Validación -> En proceso de rechazo")
 
+    def test_build_state_entry_bcc_usa_backend_gp(self):
+        entry = build_state_entry(
+            "V", "BCC", "Admin", "2026-09-01 11:00:00", backend="GP")
+        self.assertIn("Creada en GP", entry["message"])
+        self.assertNotIn("BC", entry["message"])
+
     def test_build_state_entry_manual_por_defecto(self):
         entry = build_state_entry("E", "V", "Admin", "2026-09-01 11:00:00")
         self.assertEqual(entry["origin"], "manual")

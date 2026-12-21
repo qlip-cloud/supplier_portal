@@ -38,6 +38,11 @@ class MemoryTimelineAdapter(object):
     def __init__(self, store):
         self._store = store
 
+    def _backend(self):
+        rows = self._store.query("qp_SP_MasterSetup")
+        value = (rows[0].get("documenteme_backend") if rows else None) or ""
+        return "GP" if str(value).strip().upper() == "GP" else "BC"
+
     def get(self, doc_name):
         timeline_rows = self._store.query(
             TIMELINE_ENTRY, filters={"parent": doc_name}
@@ -73,7 +78,8 @@ class MemoryTimelineAdapter(object):
                               current_state=None, now=None):
         """Espejo de RealTimelineAdapter.add_documenteme_entry."""
         entry = build_documenteme_entry(
-            code, previous_state, current_state, "Documenteme", _now_str(now)
+            code, previous_state, current_state, "Documenteme", _now_str(now),
+            backend=self._backend(),
         )
         entry["name"] = self._insert(doc_name, entry)
         return entry
@@ -92,6 +98,7 @@ class MemoryTimelineAdapter(object):
         entry = build_state_entry(
             old_state, new_state, user or "Administrator", _now_str(now),
             origin=origin,
+            backend=self._backend(),
         )
         self._insert(doc_name, entry)
         return entry
