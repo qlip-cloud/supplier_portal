@@ -1637,8 +1637,9 @@ $(document).ready(function () {
 
     // =====================================================================
     // Revertir la creación en BC (BCC -> E). Ambos casos se revierten y la
-    // factura queda solo para aprobación/rechazo manual; si la creamos
-    // nosotros, el aviso a BC queda pendiente.
+    // factura queda solo para aprobación/rechazo manual. Si la creamos
+    // nosotros, BC debe confirmar la eliminación (2xx); error/404 bloquea
+    // salvo que un Administrator marque "Forzar".
     // =====================================================================
     var revertCreationTargetDoc = null;
     var revertCreationMode = null;
@@ -1662,6 +1663,8 @@ $(document).ready(function () {
         $("#revert-creation-batch-count").text("0");
         $("#revert-creation-preview").hide().empty();
         $("#revert-creation-bc-note").hide().text("");
+        $("#revert_creation_force").prop("checked", false);
+        $("#revert-creation-force-wrap").hide();
     }
 
     function openRevertCreationSingle($btn) {
@@ -1681,6 +1684,7 @@ $(document).ready(function () {
                 $("#revert-creation-bc-note")
                     .text(data.message || "")
                     .show();
+                $("#revert-creation-force-wrap").show();
             }
             $("#revert_creation_doc").val(docName);
             $("#revert-creation-invoice").text($btn.data("invoice") || "-");
@@ -1743,6 +1747,7 @@ $(document).ready(function () {
                 $("#revert-creation-bc-note")
                     .text(data.message || "")
                     .show();
+                $("#revert-creation-force-wrap").show();
             }
             $("#revert_creation_modal").modal("show");
         });
@@ -1768,6 +1773,10 @@ $(document).ready(function () {
         }
 
         var args = { motive: motive };
+        if ($("#revert_creation_force").length &&
+                $("#revert_creation_force").is(":checked")) {
+            args.force = 1;
+        }
         if (revertCreationTargetDoc) {
             args.doc_name = revertCreationTargetDoc;
         } else {
