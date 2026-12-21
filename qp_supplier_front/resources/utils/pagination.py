@@ -4,7 +4,10 @@ from qp_supplier_front.services.pagination import get_paginated, get_paginated_f
 from qp_supplier_front.services.auto_approve_state import is_processing
 from qp_supplier_front.resources.response import handler as response
 from qp_supplier_front.services.enrich_document_detail import enrich_document_detail
-from qp_supplier_front.services.enrich_document_list import enrich_document_list
+from qp_supplier_front.services.enrich_document_list import (
+    enrich_document_list,
+    enrich_supplier_registration,
+)
 from qp_supplier_front.services.user_display import resolve_user_display_name
 from qp_supplier_front.services.documenteme_access import (
     get_assigned_sync_lines_filters,
@@ -49,6 +52,7 @@ def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by,
                 int(page), doctype, order_by, base_filters,
                 order_by_clause=order_clause)
             can_super_approve = can_super_approve_current_user()
+            enrich_supplier_registration(pagination)
 
             for doc in pagination:
                 doc["detail_lines"] = frappe.get_all(

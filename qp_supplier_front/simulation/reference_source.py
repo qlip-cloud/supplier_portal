@@ -137,6 +137,22 @@ class MemoryReferenceSource(object):
         return references_memory.memory_get_supplier_by_tax_id(
             self._store, tax_id)
 
+    def registered_suppliers(self, tax_ids):
+        """NITs (tax_id) con Supplier registrado en el store, en 1 consulta."""
+        store = self._store
+        ids = []
+        for tax_id in (tax_ids or []):
+            if tax_id and tax_id not in ids:
+                ids.append(tax_id)
+        if not ids:
+            return set()
+        values = store.query(
+            "qp_SP_Supplier",
+            filters={"tax_id": ["in", ids]},
+            pluck="tax_id",
+        ) or []
+        return set(value for value in values if value)
+
     def homologation_map(self, supplier):
         return references_memory.memory_get_homologation_map(
             self._store, supplier)

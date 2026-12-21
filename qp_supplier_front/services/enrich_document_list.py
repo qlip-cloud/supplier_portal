@@ -15,7 +15,10 @@ Mantiene la importacion lazy de frappe (dentro de las funciones que consultan
 DB) para que el modulo se pueda importar sin Frappe instalado (testabilidad).
 Las helpers de calculo puro estan separadas de las que consultan la base.
 """
-from qp_supplier_front.services.enrich_document_detail import enrich_document_detail
+from qp_supplier_front.services.enrich_document_detail import (
+    _resolve_references,
+    enrich_document_detail,
+)
 from qp_supplier_front.services.user_display import resolve_user_display_name
 from qp_supplier_front.uses_cases.documenteme.revert_reject import (
     can_revert_rejection,
@@ -51,9 +54,57 @@ def enrich_document_list(documents, doctype, data=None, references=None,
     include_products=None decide por limites inline; True fuerza el detalle
     completo (modal).
     """
+    enrich_supplier_registration(documents, data=data, references=references)
     for doc in documents:
         _enrich_doc(doc, doctype, data, references, include_products)
     return documents
+
+
+def enrich_supplier_registration(documents, data=None, references=None):
+    """Marca `supplier_not_registered` en cada documento cuyo NIT no tiene
+    un Supplier registrado en el sistema.
+
+    El front usa el flag para resaltar el NIT y el nombre del proveedor en
+    rojo con un tooltip. Si la verificacion no esta disponible o falla, la
+    factura no se marca: no se pinta en rojo por un problema tecnico.
+    """
+    docs = list(documents or [])
+    if not docs:
+        return docs
+    refs = _resolve_references(data, references)
+    tax_ids = []
+    for doc in docs:
+        tax_id = doc.get("nvpro_ndoc")
+        if tax_id and tax_id not in tax_ids:
+            tax_ids.append(tax_id)
+    registered = _registered_supplier_tax_ids(refs, tax_ids)
+    for doc in docs:
+        tax_id = doc.get("nvpro_ndoc")
+        doc["supplier_not_registered"] = bool(tax_id) and tax_id not in registered
+    return docs
+
+
+def _registered_supplier_tax_ids(refs, tax_ids):
+    """Conjunto de NITs con Supplier registrado (lote o por documento)."""
+    if not tax_ids:
+        return set()
+    batch = getattr(refs, "registered_suppliers", None)
+    if batch is not None:
+        try:
+            return set(batch(tax_ids) or [])
+        except Exception:
+            pass
+    lookup = getattr(refs, "supplier_by_tax_id", None)
+    if lookup is None:
+        return set(tax_ids)
+    registered = set()
+    for tax_id in tax_ids:
+        try:
+            if lookup(tax_id):
+                registered.add(tax_id)
+        except Exception:
+            registered.add(tax_id)
+    return registered
 
 
 def _enrich_doc(doc, doctype, data=None, references=None,

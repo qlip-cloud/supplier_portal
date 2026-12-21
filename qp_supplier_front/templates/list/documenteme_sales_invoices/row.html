@@ -47,8 +47,8 @@
     <td class="text-center">
         <input type="checkbox" name="seleccion" value="{{ row.name }}" data-state="{{ row.nvfac_esta }}" onclick="event.stopPropagation()" {% if row_select_disabled %}disabled{% endif %}>
     </td>
-    <td>{{ row.nvpro_ndoc }}</td>
-    <td>{{ row.nvpro_nomb or "" }}</td>
+    <td{% if row.supplier_not_registered %} style="color:#dc3545" title="El proveedor no está registrado en el sistema"{% endif %}>{{ row.nvpro_ndoc }}</td>
+    <td{% if row.supplier_not_registered %} style="color:#dc3545" title="El proveedor no está registrado en el sistema"{% endif %}>{{ row.nvpro_nomb or "" }}{% if row.supplier_not_registered %} <span class="material-symbols-outlined supplier-not-registered-icon" style="font-size:16px;vertical-align:middle;cursor:help" title="El proveedor no está registrado en el sistema">info</span>{% endif %}</td>
     <td class="text-center">{{ tipo_doc_labels.get(row.nvtip_docu, "") }}</td>
     <td>
         {{ row.nvfac_nume }}

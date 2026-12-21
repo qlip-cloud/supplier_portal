@@ -89,5 +89,68 @@ class TestRenderPaginationFilters(unittest.TestCase):
         self.assertEqual(response_mock.call_args[0][0], 400)
 
 
+class _Doc(dict):
+    def __getattr__(self, name):
+        return self.get(name)
+
+
+class TestRenderPaginationSupplierFlag(unittest.TestCase):
+
+    def test_enriquece_proveedor_no_registrado_antes_de_renderizar(self):
+        doc = _Doc(
+            name="9001:F1", nvpro_ndoc="9001", nvpro_nomb="Proveedor X",
+            nvfac_esta="E", document_sync_line="9001:F1",
+        )
+        seen = []
+
+        def fake_mark(docs):
+            seen.extend(docs)
+            for item in docs:
+                item["supplier_not_registered"] = True
+            return docs
+
+        with patch.object(pagination, "frappe") as frappe_mock, \
+                patch.object(pagination, "response"), \
+                patch.object(
+                    pagination, "get_assigned_sync_lines_filters",
+                    return_value={}), \
+                patch.object(
+                    pagination, "get_assigned_sync_line_names",
+                    return_value=[]), \
+                patch.object(
+                    pagination, "get_paginated_filtered",
+                    return_value=[doc]), \
+                patch.object(
+                    pagination, "enrich_supplier_registration",
+                    side_effect=fake_mark), \
+                patch.object(
+                    pagination, "enrich_document_detail"), \
+                patch.object(
+                    pagination, "can_super_approve_current_user",
+                    return_value=False), \
+                patch.object(
+                    pagination, "is_sede_documenteme",
+                    return_value=False), \
+                patch.object(
+                    pagination, "get_sync_backend",
+                    return_value="GP"):
+            frappe_mock.get_roles.return_value = ["Administrador Documenteme"]
+            frappe_mock.session.user = "u@x.com"
+            frappe_mock.get_all.return_value = []
+            frappe_mock.db.get_value.return_value = None
+            frappe_mock.render_template.return_value = "ok"
+            pagination.render_pagination(
+                0, "documenteme_sales_invoices", "qp_SP_DocumentDetail",
+                "", "", "creation", "{}",
+            )
+            context = frappe_mock.render_template.call_args[0][1]
+
+        self.assertEqual(seen, [doc])
+        self.assertTrue(
+            context["documenteme_sales_invoices"][0]
+            ["supplier_not_registered"]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

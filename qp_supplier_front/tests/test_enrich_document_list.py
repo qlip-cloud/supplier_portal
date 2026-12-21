@@ -16,6 +16,7 @@ from qp_supplier_front.services.enrich_document_list import (
     build_assigned_to_name,
     count_non_xml,
     enrich_document_list,
+    enrich_supplier_registration,
 )
 
 
@@ -166,6 +167,7 @@ class TestEnrichDocumentList(unittest.TestCase):
         self.assertIn("assigned_to_ids", doc)
         self.assertIn("assigned_to_name", doc)
         self.assertIn("factura_interna", doc)
+        self.assertIn("supplier_not_registered", doc)
 
     def test_factura_interna_se_toma_del_confirmation_id(self):
         frappe_mock = self._mock_frappe(confirmation_id="CONF-ABC-001")
@@ -277,6 +279,90 @@ class TestEnrichDocumentList(unittest.TestCase):
                 enrich_document_list([document], "qp_SP_DocumentDetail")
             mock_detail.assert_called_once_with(
                 document, include_products=None)
+
+
+class _FakeReferences(object):
+    def __init__(self, registered=None, error=False, batch=True):
+        self.registered = set(registered or [])
+        self.error = error
+        self.batch_calls = []
+        if batch:
+            self.registered_suppliers = self._registered_suppliers
+
+    def _registered_suppliers(self, tax_ids):
+        self.batch_calls.append(list(tax_ids))
+        if self.error:
+            raise RuntimeError("db error")
+        return [
+            tax_id for tax_id in tax_ids if tax_id in self.registered
+        ]
+
+    def supplier_by_tax_id(self, tax_id):
+        if self.error:
+            raise RuntimeError("db error")
+        return tax_id if tax_id in self.registered else None
+
+
+class TestEnrichSupplierRegistration(unittest.TestCase):
+
+    def test_marca_factura_sin_proveedor_registrado(self):
+        docs = [{"name": "A", "nvpro_ndoc": "9001"}]
+        refs = _FakeReferences(registered=[])
+        enrich_supplier_registration(docs, references=refs)
+
+        self.assertTrue(docs[0]["supplier_not_registered"])
+        self.assertEqual(refs.batch_calls, [["9001"]])
+
+    def test_no_marca_factura_con_proveedor_registrado(self):
+        docs = [{"name": "A", "nvpro_ndoc": "9001"}]
+        refs = _FakeReferences(registered=["9001"])
+        enrich_supplier_registration(docs, references=refs)
+
+        self.assertFalse(docs[0]["supplier_not_registered"])
+
+    def test_no_marca_sin_nit(self):
+        docs = [
+            {"name": "A", "nvpro_ndoc": ""},
+            {"name": "B"},
+        ]
+        refs = _FakeReferences(registered=[])
+        enrich_supplier_registration(docs, references=refs)
+
+        self.assertFalse(docs[0]["supplier_not_registered"])
+        self.assertFalse(docs[1]["supplier_not_registered"])
+        self.assertEqual(refs.batch_calls, [])
+
+    def test_resuelve_varios_nits_en_una_consulta(self):
+        docs = [
+            {"name": "A", "nvpro_ndoc": "9001"},
+            {"name": "B", "nvpro_ndoc": "9002"},
+            {"name": "C", "nvpro_ndoc": "9001"},
+        ]
+        refs = _FakeReferences(registered=["9001"])
+        enrich_supplier_registration(docs, references=refs)
+
+        self.assertEqual(refs.batch_calls, [["9001", "9002"]])
+        self.assertFalse(docs[0]["supplier_not_registered"])
+        self.assertTrue(docs[1]["supplier_not_registered"])
+        self.assertFalse(docs[2]["supplier_not_registered"])
+
+    def test_sin_lote_consulta_por_documento(self):
+        docs = [
+            {"name": "A", "nvpro_ndoc": "9001"},
+            {"name": "B", "nvpro_ndoc": "9002"},
+        ]
+        refs = _FakeReferences(registered=["9001"], batch=False)
+        enrich_supplier_registration(docs, references=refs)
+
+        self.assertFalse(docs[0]["supplier_not_registered"])
+        self.assertTrue(docs[1]["supplier_not_registered"])
+
+    def test_error_de_lectura_no_marca_en_rojo(self):
+        docs = [{"name": "A", "nvpro_ndoc": "9001"}]
+        refs = _FakeReferences(registered=[], error=True)
+        enrich_supplier_registration(docs, references=refs)
+
+        self.assertFalse(docs[0]["supplier_not_registered"])
 
 
 if __name__ == "__main__":

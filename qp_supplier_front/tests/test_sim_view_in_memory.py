@@ -84,6 +84,20 @@ class TestSimViewInMemory(unittest.TestCase):
         names = get_assigned_sync_line_names("user@x.com", data=self.data)
         self.assertEqual(names, ["999999999:SIM-FAC-0002"])
 
+    def test_marca_supplier_not_registered_segun_store(self):
+        doc = get_paginated_filtered(
+            0, "qp_SP_DocumentDetail", "nvfac_fech", {}, data=self.data)[0]
+        enrich_document_list([doc], "qp_SP_DocumentDetail", data=self.data)
+        self.assertTrue(doc["supplier_not_registered"])
+
+        self.store.insert("qp_SP_Supplier", {
+            "name": "SUP-SIM", "tax_id": SIM_NIT,
+        })
+        doc = get_paginated_filtered(
+            0, "qp_SP_DocumentDetail", "nvfac_fech", {}, data=self.data)[0]
+        enrich_document_list([doc], "qp_SP_DocumentDetail", data=self.data)
+        self.assertFalse(doc["supplier_not_registered"])
+
 
 if __name__ == "__main__":
     unittest.main()

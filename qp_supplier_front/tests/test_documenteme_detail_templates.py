@@ -177,6 +177,29 @@ class TestDetailTemplates(unittest.TestCase):
         self.assertIn("Creada en BC", html_bc)
         self.assertIn("Revertir creación en BC", html_bc)
 
+    def test_fila_sin_proveedor_resalta_nit_y_nombre_con_tooltip(self):
+        row = _row(False)
+        row["supplier_not_registered"] = True
+        html = self._render_row(False, row=row)
+
+        self.assertIn(
+            '<td style="color:#dc3545" '
+            'title="El proveedor no está registrado en el sistema">%s</td>'
+            % row["nvpro_ndoc"], html)
+        self.assertGreaterEqual(html.count('color:#dc3545'), 2)
+        self.assertIn("El proveedor no está registrado en el sistema", html)
+        self.assertIn("supplier-not-registered-icon", html)
+
+    def test_fila_con_proveedor_registrado_no_resalta(self):
+        row = _row(False)
+        row["supplier_not_registered"] = False
+        html = self._render_row(False, row=row)
+
+        self.assertIn("<td>%s</td>" % row["nvpro_ndoc"], html)
+        self.assertNotIn("supplier-not-registered-icon", html)
+        self.assertNotIn(
+            "El proveedor no está registrado en el sistema", html)
+
     def test_fila_inline_mantiene_banco_y_productos(self):
         html = self._render_row(False)
         self.assertNotIn("detail-summary", html)

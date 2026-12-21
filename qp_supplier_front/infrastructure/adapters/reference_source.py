@@ -188,6 +188,22 @@ class RealReferenceSource(object):
 
         return resolve_supplier(tax_id)
 
+    def registered_suppliers(self, tax_ids):
+        """NITs (tax_id) que tienen un Supplier registrado, en 1 consulta."""
+        frappe = _frappe()
+        ids = []
+        for tax_id in (tax_ids or []):
+            if tax_id and tax_id not in ids:
+                ids.append(tax_id)
+        if not ids:
+            return set()
+        values = frappe.get_all(
+            "Supplier",
+            filters={"tax_id": ["in", ids]},
+            pluck="tax_id",
+        ) or []
+        return set(value for value in values if value)
+
     def homologation_map(self, supplier):
         """Mapa {supplier_item_code: bc_item_code} activo del proveedor."""
         from qp_supplier_front.infrastructure.adapters.item_homologation_adapter import (
