@@ -2268,9 +2268,16 @@ $(document).ready(function () {
         $badge.css("background-color", RECEIPT_CLASS_COLORS[state.classification] || "#6c757d");
         $badge.css("color", "#fff");
 
-        $bank.find(".receipt-apply").prop(
+        var claimedNames = claimedReceiptNames($bank);
+        var selectedNames = checkedReceiptNames($bank);
+        var hasApplied = claimedNames.length > 0;
+        var hasChanges = !sameReceiptSet(claimedNames, selectedNames);
+        var $apply = $bank.find(".receipt-apply");
+        $apply.text(hasApplied ? "Actualizar" : "Aplicar");
+        $apply.attr("title", hasApplied ? "Actualizar" : "Aplicar");
+        $apply.prop(
             "disabled",
-            state.count === 0
+            hasApplied ? !hasChanges : selectedNames.length === 0
         );
 
         // Completo: ya se cubre el total; bloquea marcar mas recibos.
@@ -2282,6 +2289,52 @@ $(document).ready(function () {
                 $chk.prop("disabled", false);
             }
         });
+    }
+
+    function claimedReceiptNames($bank) {
+        var names = [];
+        $bank.find(".receipt-item").each(function () {
+            var $item = $(this);
+            if (String($item.attr("data-claimed") || "") !== "1") {
+                return;
+            }
+            var $chk = $item.find(".receipt-select");
+            var name = $chk.length ? $chk.val() : $item.attr("data-name");
+            if (name) {
+                names.push(String(name));
+            }
+        });
+        return names;
+    }
+
+    function checkedReceiptNames($bank) {
+        var names = [];
+        $bank.find(".receipt-select:checked").each(function () {
+            names.push(String($(this).val()));
+        });
+        return names;
+    }
+
+    function sameReceiptSet(left, right) {
+        var a = {};
+        var b = {};
+        (left || []).forEach(function (name) {
+            a[String(name)] = true;
+        });
+        (right || []).forEach(function (name) {
+            b[String(name)] = true;
+        });
+        var leftKeys = Object.keys(a);
+        var rightKeys = Object.keys(b);
+        if (leftKeys.length !== rightKeys.length) {
+            return false;
+        }
+        for (var i = 0; i < leftKeys.length; i++) {
+            if (!b[leftKeys[i]]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     function initReceiptBanks() {
@@ -2307,18 +2360,49 @@ $(document).ready(function () {
         var $bank = $(this).closest(".receipt-bank");
         var docName = $bank.attr("data-doc");
         var state = receiptBankState($bank);
-        var receiptNames = [];
-        $bank.find(".receipt-select:checked").each(function () {
-            receiptNames.push($(this).val());
-        });
+        var claimedNames = claimedReceiptNames($bank);
+        var receiptNames = checkedReceiptNames($bank);
+        var hasApplied = claimedNames.length > 0;
+        var hasChanges = !sameReceiptSet(claimedNames, receiptNames);
 
-        if (receiptNames.length === 0) {
+        if (hasApplied && !hasChanges) {
+            return;
+        }
+        if (!hasApplied && receiptNames.length === 0) {
             frappe.msgprint("Seleccione al menos un recibo para aplicar.");
             return;
         }
 
+        var released = [];
+        var added = [];
+        claimedNames.forEach(function (name) {
+            if (receiptNames.indexOf(name) === -1) {
+                released.push(name);
+            }
+        });
+        receiptNames.forEach(function (name) {
+            if (claimedNames.indexOf(name) === -1) {
+                added.push(name);
+            }
+        });
+
         var msg;
-        if (state.classification === "completo") {
+        if (hasApplied) {
+            if (receiptNames.length === 0) {
+                msg = "Se liberar\u00e1n los recibos aplicados a la factura. " +
+                    "\u00bfDesea continuar?";
+            } else {
+                var parts = [];
+                if (released.length) {
+                    parts.push("se liberar\u00e1n " + released.length + " recibo(s)");
+                }
+                if (added.length) {
+                    parts.push("se aplicar\u00e1n " + added.length + " recibo(s)");
+                }
+                msg = "Se actualizar\u00e1n los recibos aplicados a la factura (" +
+                    parts.join(" y ") + "). \u00bfDesea continuar?";
+            }
+        } else if (state.classification === "completo") {
             msg = "Al confirmar se aplicar\u00e1n " + state.count +
                 " recibo(s) a la factura (quedar\u00e1n vinculados). \u00bfDesea continuar?";
         } else if (state.classification === "excede") {
