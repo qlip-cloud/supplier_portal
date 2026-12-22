@@ -46,7 +46,8 @@
                         <tr class="product-row" data-receipt-item="{{ p.receipt_item }}"
                             data-rate="{{ p.valor_unitario or 0 }}" data-max="{{ p.max_qty or 0 }}"
                             data-received="{{ p.cantidad or 0 }}"
-                            data-claimed="{{ 1 if p.claimed_by_me else 0 }}">
+                            data-claimed="{{ 1 if p.claimed_by_me else 0 }}"
+                            data-claimed-qty="{{ p.claimed_by_me_qty or 0 }}">
                             <td>
                                 <input type="checkbox" class="product-select{% if not p.selectable %} force-disabled{% endif %}"
                                     value="{{ p.receipt_item }}" data-rate="{{ p.valor_unitario or 0 }}"

@@ -2347,12 +2347,6 @@ $(document).ready(function () {
         excede: "#dc3545"
     };
 
-    // Hay filas ya aplicadas a la factura (aunque ahora esten desmarcadas):
-    // permite "Aplicar" con seleccion vacia para liberarlas.
-    function bankHasClaimed($bank) {
-        return $bank.find("[data-claimed='1']").length > 0;
-    }
-
     function renderReceiptBank($bank) {
         if ($bank.length === 0) {
             return;
@@ -2367,9 +2361,28 @@ $(document).ready(function () {
         $badge.css("background-color", RECEIPT_CLASS_COLORS[state.classification] || "#6c757d");
         $badge.css("color", "#fff");
 
-        $bank.find(".receipt-apply").prop(
+        var hasApplied;
+        var hasChanges;
+        var hasSelection;
+        if (isProduct) {
+            var appliedProducts = claimedProductSelection($bank);
+            var selectedProducts = selectedProductSelection($bank);
+            hasApplied = Object.keys(appliedProducts).length > 0;
+            hasChanges = !sameProductSelection(appliedProducts, selectedProducts);
+            hasSelection = Object.keys(selectedProducts).length > 0;
+        } else {
+            var claimedNames = claimedReceiptNames($bank);
+            var selectedNames = checkedReceiptNames($bank);
+            hasApplied = claimedNames.length > 0;
+            hasChanges = !sameReceiptSet(claimedNames, selectedNames);
+            hasSelection = selectedNames.length > 0;
+        }
+        var $apply = $bank.find(".receipt-apply");
+        $apply.text(hasApplied ? "Actualizar" : "Aplicar");
+        $apply.attr("title", hasApplied ? "Actualizar" : "Aplicar");
+        $apply.prop(
             "disabled",
-            state.count === 0 && !bankHasClaimed($bank)
+            hasApplied ? !hasChanges : !hasSelection
         );
 
         if (isProduct) {
@@ -2402,6 +2415,160 @@ $(document).ready(function () {
                 $chk.prop("disabled", false);
             }
         });
+    }
+
+    function claimedReceiptNames($bank) {
+        var names = [];
+        $bank.find(".receipt-item").each(function () {
+            var $item = $(this);
+            if (String($item.attr("data-claimed") || "") !== "1") {
+                return;
+            }
+            var $chk = $item.find(".receipt-select");
+            var name = $chk.length ? $chk.val() : $item.attr("data-name");
+            if (name) {
+                names.push(String(name));
+            }
+        });
+        return names;
+    }
+
+    function checkedReceiptNames($bank) {
+        var names = [];
+        $bank.find(".receipt-select:checked").each(function () {
+            names.push(String($(this).val()));
+        });
+        return names;
+    }
+
+    function sameReceiptSet(left, right) {
+        var a = {};
+        var b = {};
+        (left || []).forEach(function (name) {
+            a[String(name)] = true;
+        });
+        (right || []).forEach(function (name) {
+            b[String(name)] = true;
+        });
+        var leftKeys = Object.keys(a);
+        var rightKeys = Object.keys(b);
+        if (leftKeys.length !== rightKeys.length) {
+            return false;
+        }
+        for (var i = 0; i < leftKeys.length; i++) {
+            if (!b[leftKeys[i]]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function claimedProductSelection($bank) {
+        var claimed = {};
+        $bank.find(".product-row").each(function () {
+            var $row = $(this);
+            if (String($row.attr("data-claimed") || "") !== "1") {
+                return;
+            }
+            var key = $row.find(".product-select").val();
+            if (!key) {
+                return;
+            }
+            claimed[String(key)] = parseFloat($row.attr("data-claimed-qty")) || 0;
+        });
+        return claimed;
+    }
+
+    function selectedProductSelection($bank) {
+        var selected = {};
+        $bank.find(".product-row").each(function () {
+            var $row = $(this);
+            var $chk = $row.find(".product-select");
+            if (!$chk.prop("checked")) {
+                return;
+            }
+            var key = $chk.val();
+            if (!key) {
+                return;
+            }
+            selected[String(key)] = parseFloat($row.find(".product-qty").val()) || 0;
+        });
+        return selected;
+    }
+
+    function sameProductSelection(applied, selected) {
+        applied = applied || {};
+        selected = selected || {};
+        var appliedKeys = Object.keys(applied);
+        var selectedKeys = Object.keys(selected);
+        if (appliedKeys.length !== selectedKeys.length) {
+            return false;
+        }
+        for (var i = 0; i < appliedKeys.length; i++) {
+            var key = appliedKeys[i];
+            if (!Object.prototype.hasOwnProperty.call(selected, key)) {
+                return false;
+            }
+            if (Math.abs(parseFloat(applied[key] || 0) -
+                    parseFloat(selected[key] || 0)) > 0.000001) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function changeSummary(released, added, adjusted, noun) {
+        var parts = [];
+        if (released) {
+            parts.push("se liberar\u00e1n " + released + " " + noun + "(s)");
+        }
+        if (added) {
+            parts.push("se aplicar\u00e1n " + added + " " + noun + "(s)");
+        }
+        if (adjusted) {
+            parts.push("se ajustar\u00e1n " + adjusted + " " + noun + "(s)");
+        }
+        return parts.join(", ");
+    }
+
+    function describeReceiptChanges(appliedNames, selectedNames) {
+        var released = 0;
+        var added = 0;
+        (appliedNames || []).forEach(function (name) {
+            if ((selectedNames || []).indexOf(name) === -1) {
+                released++;
+            }
+        });
+        (selectedNames || []).forEach(function (name) {
+            if ((appliedNames || []).indexOf(name) === -1) {
+                added++;
+            }
+        });
+        return changeSummary(released, added, 0, "recibo");
+    }
+
+    function describeProductChanges(applied, selected) {
+        applied = applied || {};
+        selected = selected || {};
+        var released = 0;
+        var added = 0;
+        var adjusted = 0;
+        Object.keys(applied).forEach(function (key) {
+            if (!Object.prototype.hasOwnProperty.call(selected, key)) {
+                released++;
+                return;
+            }
+            if (Math.abs(parseFloat(applied[key] || 0) -
+                    parseFloat(selected[key] || 0)) > 0.000001) {
+                adjusted++;
+            }
+        });
+        Object.keys(selected).forEach(function (key) {
+            if (!Object.prototype.hasOwnProperty.call(applied, key)) {
+                added++;
+            }
+        });
+        return changeSummary(released, added, adjusted, "producto");
     }
 
     function initReceiptBanks() {
@@ -2455,10 +2622,14 @@ $(document).ready(function () {
         var state = receiptBankState($bank);
         var isProduct = $bank.attr("data-mode") === "product";
         var payload = { doc_name: docName };
-        var countLabel;
         var releaseAll = false;
+        var countLabel = "";
+        var hasApplied;
+        var hasChanges;
+        var changeText = "";
 
         if (isProduct) {
+            var appliedProducts = claimedProductSelection($bank);
             var selections = [];
             var invalid = false;
             $bank.find(".product-row").each(function () {
@@ -2482,8 +2653,11 @@ $(document).ready(function () {
                 );
                 return;
             }
+            hasApplied = Object.keys(appliedProducts).length > 0;
+            var selectedProducts = selectedProductSelection($bank);
+            hasChanges = !sameProductSelection(appliedProducts, selectedProducts);
             if (selections.length === 0) {
-                if (!bankHasClaimed($bank)) {
+                if (!hasApplied) {
                     frappe.msgprint("Seleccione al menos un producto para aplicar.");
                     return;
                 }
@@ -2492,14 +2666,15 @@ $(document).ready(function () {
             } else {
                 payload.selections = JSON.stringify(selections);
                 countLabel = selections.length + " producto(s)";
+                changeText = describeProductChanges(appliedProducts, selectedProducts);
             }
         } else {
-            var receiptNames = [];
-            $bank.find(".receipt-select:checked").each(function () {
-                receiptNames.push($(this).val());
-            });
+            var claimedNames = claimedReceiptNames($bank);
+            var receiptNames = checkedReceiptNames($bank);
+            hasApplied = claimedNames.length > 0;
+            hasChanges = !sameReceiptSet(claimedNames, receiptNames);
             if (receiptNames.length === 0) {
-                if (!bankHasClaimed($bank)) {
+                if (!hasApplied) {
                     frappe.msgprint("Seleccione al menos un recibo para aplicar.");
                     return;
                 }
@@ -2508,16 +2683,28 @@ $(document).ready(function () {
             } else {
                 payload.receipt_names = JSON.stringify(receiptNames);
                 countLabel = receiptNames.length + " recibo(s)";
+                changeText = describeReceiptChanges(claimedNames, receiptNames);
             }
         }
 
+        if (hasApplied && !hasChanges) {
+            return;
+        }
+
         var msg;
-        if (releaseAll) {
-            msg = isProduct
-                ? "Se liberar\u00e1n los productos aplicados a la factura. " +
-                    "\u00bfDesea continuar?"
-                : "Se liberar\u00e1n los recibos aplicados a la factura. " +
-                    "\u00bfDesea continuar?";
+        if (hasApplied) {
+            if (releaseAll) {
+                msg = isProduct
+                    ? "Se liberar\u00e1n los productos aplicados a la factura. " +
+                        "\u00bfDesea continuar?"
+                    : "Se liberar\u00e1n los recibos aplicados a la factura. " +
+                        "\u00bfDesea continuar?";
+            } else {
+                msg = (isProduct
+                    ? "Se actualizar\u00e1n los productos aplicados a la factura ("
+                    : "Se actualizar\u00e1n los recibos aplicados a la factura (") +
+                    changeText + "). \u00bfDesea continuar?";
+            }
         } else if (state.classification === "completo") {
             msg = "Al confirmar se aplicar\u00e1n " + countLabel +
                 " a la factura. \u00bfDesea continuar?";

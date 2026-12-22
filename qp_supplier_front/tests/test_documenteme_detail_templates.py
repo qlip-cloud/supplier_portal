@@ -240,6 +240,34 @@ class TestDetailTemplates(unittest.TestCase):
         self.assertIn("oc-products-group", html)
         self.assertIn("receipt-select", html)
 
+    def test_recepcion_aplicada_expone_data_claimed(self):
+        row = _row(False)
+        claimed = dict(_receipt("REC1", "OC001"))
+        claimed["claimed_by_me"] = True
+        row["recepciones_detalle"] = [claimed]
+        row["recepciones_detalle_por_oc"] = [
+            {"numero": "OC001", "recibos": [claimed]},
+        ]
+        html = self._render_row(False, row=row)
+        self.assertIn('data-claimed="1"', html)
+        self.assertIn("receipt-apply", html)
+
+    def test_banco_producto_expone_cantidad_aplicada(self):
+        row = _row(False)
+        row["bank_mode"] = "product"
+        claimed = _receipt("REC1", "OC001")
+        claimed["claimed_by_me"] = True
+        product = dict(_product(), receipt_item="R1", claimed_by_me=True,
+                       claimed_by_me_qty=40, max_qty=70, selectable=True)
+        claimed["productos"] = [product]
+        row["recepciones_detalle"] = [claimed]
+        row["recepciones_detalle_por_oc"] = [
+            {"numero": "OC001", "recibos": [claimed]},
+        ]
+        html = self._render_row(False, row=row)
+        self.assertIn('data-claimed="1"', html)
+        self.assertIn('data-claimed-qty="40"', html)
+
     def test_modal_body_incluye_las_dos_pestanas(self):
         template = _env().get_template(
             "qp_supplier_front/templates/modal/invoice_detail_body.html")
