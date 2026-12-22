@@ -1,6 +1,7 @@
 import frappe
 
 from qp_supplier_front.resources.collection_accounts import runtime
+from qp_supplier_front.uses_cases.collection_invoices import naming
 
 
 def _get_current_available_amount(purchase_order_name):
@@ -31,12 +32,16 @@ def _get_current_available_amount(purchase_order_name):
 
 
 @frappe.whitelist()
-def create_collection_account(purchase_order, amount_to_invoice, observations=None, docs=None):
+def create_collection_account(purchase_order, amount_to_invoice, observations=None, docs=None, nvfac_nume=None):
     """Crea la cuenta de cobro y dispara la creacion de la factura.
 
     En modo simulador (runtime) crea la cuenta y la factura en memoria sin
     tocar la base de datos. En modo real inserta la cuenta (el hook
     on_insert crea y evalua el qp_SP_PurchaseInvoice asociado).
+
+    nvfac_nume es el numero de factura del proveedor; se guarda en la cuenta
+    y en la factura de compra. El name de la cuenta es la clave compuesta
+    NIT:numero de factura para que no colisione entre proveedores.
     """
     if runtime.is_simulation_enabled():
         components = runtime.resolve()
@@ -47,6 +52,7 @@ def create_collection_account(purchase_order, amount_to_invoice, observations=No
                 amount_to_invoice,
                 observations=observations,
                 docs=docs,
+                nvfac_nume=nvfac_nume,
             )
             if isinstance(result, dict) and result.get("error"):
                 frappe.throw(result["error"])
@@ -64,9 +70,24 @@ def create_collection_account(purchase_order, amount_to_invoice, observations=No
             f"El monto a facturar no puede ser mayor al valor disponible ({frappe.format_value(available_amount, 'Currency', currency=purchase_order_doc.get('currency') or 'COP')})."
         )
 
+    invoice_number = naming.normalize_invoice_number(nvfac_nume)
+    if not invoice_number:
+        frappe.throw("El número de factura es obligatorio.")
+
+    supplier_id = purchase_order_doc.get("supplier")
+    tax_id = frappe.db.get_value("Supplier", supplier_id, "tax_id") or ""
+    account_name = naming.build_collection_account_name(
+        tax_id or supplier_id, invoice_number
+    )
+    if frappe.db.exists("qp_SP_CollectionAccounts", account_name):
+        frappe.throw(
+            "Ya existe una cuenta de cobro con ese número de factura para el proveedor."
+        )
+
     collection_account = frappe.new_doc("qp_SP_CollectionAccounts")
-    collection_account.supplier_id = purchase_order_doc.get("supplier")
+    collection_account.supplier_id = supplier_id
     collection_account.purchase_order = purchase_order_doc.get("name")
+    collection_account.nvfac_nume = invoice_number
     collection_account.total_due = total_due
     collection_account.available_amount = available_amount
     collection_account.amount_payable = amount_to_invoice
@@ -174,6 +195,9 @@ def create_purchase_invoice_for_collection_account(collection_account_doc):
         "Purchase Order", po_name, ["grand_total", "currency"], as_dict=True
     ) or {}
     amount = float(collection_account_doc.get("amount_payable") or 0)
+    invoice_number = naming.normalize_invoice_number(
+        collection_account_doc.get("nvfac_nume")
+    )
     now = frappe.utils.nowdate()
 
     purchase_invoice = frappe.new_doc("qp_SP_PurchaseInvoice")
@@ -184,6 +208,7 @@ def create_purchase_invoice_for_collection_account(collection_account_doc):
     purchase_invoice.purchase_order_id = po_name
     purchase_invoice.nvpro_ndoc = tax_id or supplier
     purchase_invoice.nvfac_fech = collection_account_doc.get("creation_date") or now
+    purchase_invoice.nvfac_nume = invoice_number
     purchase_invoice.nvfac_conv = "2"
     purchase_invoice.currency = po.get("currency") or "COP"
     purchase_invoice.subtotal = amount
@@ -194,9 +219,10 @@ def create_purchase_invoice_for_collection_account(collection_account_doc):
     _attach_docs(purchase_invoice, collection_account_doc.get("docs"))
     purchase_invoice.insert(ignore_permissions=True)
 
-    frappe.db.set_value(
-        "qp_SP_PurchaseInvoice", purchase_invoice.name, "nvfac_nume", purchase_invoice.name
-    )
+    if not invoice_number:
+        frappe.db.set_value(
+            "qp_SP_PurchaseInvoice", purchase_invoice.name, "nvfac_nume", purchase_invoice.name
+        )
     frappe.db.set_value(
         "qp_SP_CollectionAccounts",
         collection_account_doc.name,

@@ -94,7 +94,7 @@ class TestCollectionSimInMemory(unittest.TestCase):
 
     def test_crear_cuenta_evalua_factura(self):
         result = mem.memory_create_collection_account(
-            self.store, "PO-CA-0001", 200000
+            self.store, "PO-CA-0001", 200000, nvfac_nume="FAC-CA-0001"
         )
         self.assertIsNone(result.get("error"))
         pi = result["purchase_invoice"]
@@ -102,10 +102,59 @@ class TestCollectionSimInMemory(unittest.TestCase):
             self.store.get_value("qp_SP_PurchaseInvoice", pi, "qp_status"), "V"
         )
 
+    def test_crear_cuenta_guarda_numero_y_nombre_compuesto(self):
+        result = mem.memory_create_collection_account(
+            self.store, "PO-CA-0001", 200000, nvfac_nume="  FAC-7001  "
+        )
+        self.assertIsNone(result.get("error"))
+        self.assertEqual(
+            result["name"], "{}:FAC-7001".format(seeds.SIM_NIT)
+        )
+        account = self.store.get("qp_SP_CollectionAccounts", result["name"])
+        self.assertEqual(account["nvfac_nume"], "FAC-7001")
+        pi = self.store.get("qp_SP_PurchaseInvoice", result["purchase_invoice"])
+        self.assertEqual(pi["nvfac_nume"], "FAC-7001")
+
+    def test_crear_cuenta_sin_numero_de_factura_falla(self):
+        result = mem.memory_create_collection_account(
+            self.store, "PO-CA-0001", 200000, nvfac_nume="   "
+        )
+        self.assertIn("error", result)
+        self.assertEqual(
+            self.store.query(
+                "qp_SP_CollectionAccounts",
+                filters={"nvfac_nume": ""},
+            ),
+            [],
+        )
+
+    def test_numero_de_factura_duplicado_del_mismo_proveedor_falla(self):
+        first = mem.memory_create_collection_account(
+            self.store, "PO-CA-0001", 100000, nvfac_nume="FAC-DUP-1"
+        )
+        self.assertIsNone(first.get("error"))
+        second = mem.memory_create_collection_account(
+            self.store, "PO-CA-0001", 100000, nvfac_nume="FAC-DUP-1"
+        )
+        self.assertIn("error", second)
+
+    def test_mismo_numero_de_factura_en_otro_proveedor_se_permite(self):
+        seeds.seed_collection_po(
+            self.store, "PO-OTRO-0001", "888888888", 500000
+        )
+        seeds.seed_collection_po_item(
+            self.store, "PO-OTRO-0001", "ITEM-OTRO-1", 1, 500000
+        )
+        result = mem.memory_create_collection_account(
+            self.store, "PO-OTRO-0001", 100000, nvfac_nume="FAC-7001"
+        )
+        self.assertIsNone(result.get("error"))
+        self.assertEqual(result["name"], "888888888:FAC-7001")
+
     def test_articular_cuenta_con_monto_superior_al_disponible(self):
         # Disponible = 1.000.000 (PO) - 600.000 (PI-SIM-0001) = 400.000.
         result = mem.memory_create_collection_account(
-            self.store, "PO-CA-0001", 500000
+            self.store, "PO-CA-0001", 500000, nvfac_nume="FAC-CA-0002"
         )
         self.assertIn("error", result)
 
@@ -148,7 +197,7 @@ class TestCollectionSimInMemory(unittest.TestCase):
 
         # Se puede crear una nueva cuenta de cobro por el monto liberado.
         result = mem.memory_create_collection_account(
-            self.store, "PO-CA-0002", 500000
+            self.store, "PO-CA-0002", 500000, nvfac_nume="FAC-CA-0003"
         )
         self.assertNotIn("error", result)
 
@@ -203,7 +252,7 @@ class TestCollectionSimInMemory(unittest.TestCase):
             posting_date="2026-08-28")
 
         result = mem.memory_create_collection_account(
-            self.store, "PO-CA-0004", 500000
+            self.store, "PO-CA-0004", 500000, nvfac_nume="FAC-CA-0004"
         )
         self.assertIsNone(result.get("error"))
         pi = result["purchase_invoice"]
@@ -234,6 +283,7 @@ class TestCollectionSimInMemory(unittest.TestCase):
         result = mem.memory_create_collection_account(
             self.store, "PO-CA-0005", 500000,
             docs="/files/parafiscales.pdf",
+            nvfac_nume="FAC-CA-0005",
         )
         self.assertIsNone(result.get("error"))
         pi = result["purchase_invoice"]
@@ -261,7 +311,7 @@ class TestCollectionSimInMemory(unittest.TestCase):
             self.store, "PO-CA-0006", "ITEM-0011", 1, 1000000)
 
         result = mem.memory_create_collection_account(
-            self.store, "PO-CA-0006", 500000
+            self.store, "PO-CA-0006", 500000, nvfac_nume="FAC-CA-0006"
         )
         self.assertIsNone(result.get("error"))
         docs = self.store.query(
@@ -287,7 +337,7 @@ class TestCollectionSimInMemory(unittest.TestCase):
             self.store, "PO-CA-0007", "ITEM-0012", 1, 1000000)
 
         result = mem.memory_create_collection_account(
-            self.store, "PO-CA-0007", 500000
+            self.store, "PO-CA-0007", 500000, nvfac_nume="FAC-CA-0007"
         )
         self.assertIsNone(result.get("error"))
         pi = result["purchase_invoice"]

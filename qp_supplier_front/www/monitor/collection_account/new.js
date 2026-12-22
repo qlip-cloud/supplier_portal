@@ -3,7 +3,16 @@ $(document).ready(function () {
 	const $totalValue = $("#order_total_value");
 	const $availableValue = $("#available_value");
 	const $amountToInvoice = $("#amount_to_invoice");
+	const $invoiceNumber = $("#nvfac_nume");
 	const $submitButton = $("#submit_collection_account");
+	const $loadingOverlay = $("#collection-account-loading");
+
+	function setLoading(isLoading) {
+		$loadingOverlay
+			.toggleClass("is-visible", isLoading)
+			.attr("aria-hidden", isLoading ? "false" : "true");
+		$submitButton.prop("disabled", isLoading);
+	}
 
 	document.getElementById("docs").addEventListener("change", function () {
 		const status = document.getElementById("status-docs");
@@ -76,6 +85,7 @@ $(document).ready(function () {
 	$submitButton.on("click", function () {
 		const orderName = $orderSelect.val();
 		const amount = parseCurrency($amountToInvoice.val());
+		const invoiceNumber = ($invoiceNumber.val() || "").trim();
 
 		if (!orderName) {
 			frappe.msgprint("Selecciona una orden.");
@@ -85,6 +95,12 @@ $(document).ready(function () {
 			frappe.msgprint("El monto a facturar debe ser mayor a cero.");
 			return;
 		}
+		if (!invoiceNumber) {
+			frappe.msgprint("El número de factura es obligatorio.");
+			return;
+		}
+
+		setLoading(true);
 
 		async function uploadDocs(file) {
 			if (!file) {
@@ -124,8 +140,10 @@ $(document).ready(function () {
 					amount_to_invoice: amount,
 					observations: $("#observations").val(),
 					docs: fileUrl,
+					nvfac_nume: invoiceNumber,
 				},
 				callback: function (r) {
+					setLoading(false);
 					if (r && r.exc) {
 						showServerError(r);
 						return;
@@ -145,7 +163,14 @@ $(document).ready(function () {
 						window.location.href = target;
 					});
 				},
+				error: function () {
+					setLoading(false);
+					frappe.msgprint("Error al crear la cuenta de cobro.");
+				},
 			});
+		}).catch(function () {
+			setLoading(false);
+			frappe.msgprint("Error al crear la cuenta de cobro.");
 		});
 	});
 

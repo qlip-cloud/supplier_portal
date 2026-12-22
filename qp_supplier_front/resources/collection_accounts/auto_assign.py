@@ -94,7 +94,11 @@ def get_candidates(doc_names=None):
             continue
         candidates.append({
             "name": doc.get("name"),
-            "nvfac_nume": doc.get("nvfac_nume") or doc.get("name"),
+            # El core compartido usa "nvfac_nume" como identidad de la factura
+            # (en documenteme es el sync line). En collection el numero de
+            # factura del proveedor puede repetirse entre proveedores, por eso
+            # se pasa el name de la PI.
+            "nvfac_nume": doc.get("name"),
             "nvfac_orde": doc.get("purchase_order_id"),
             "nvfac_totp": doc.get("total") or 0,
             "nvfac_stot": doc.get("subtotal") or 0,
