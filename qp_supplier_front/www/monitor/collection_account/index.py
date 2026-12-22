@@ -30,6 +30,7 @@ def get_context(context):
             "status",
             "supplier_id",
             "purchase_order",
+            "nvfac_nume",
             "total_due",
             "available_amount",
             "amount_payable",

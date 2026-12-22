@@ -54,6 +54,13 @@
 
                         <div class="row">
                             <div class="col-lg-6 mb-3">
+                                <label for="nvfac_nume" class="form-label">Número de Factura</label>
+                                <input type="text" class="form-control" id="nvfac_nume" placeholder="Número de la factura del proveedor">
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-lg-6 mb-3">
                                 <label for="observations" class="form-label">Observaciones</label>
                                 <textarea class="form-control" id="observations" rows="1" style="resize: none; height: 75px;" placeholder="Agrega observaciones de la cuenta de cobro"></textarea>
                             </div>  
@@ -86,6 +93,13 @@
                 </div>
             </div>
         </div>
+    </div>
+</div>
+
+<div id="collection-account-loading" class="collection-account-loading" aria-hidden="true">
+    <div class="collection-account-loading-content">
+        <span class="collection-account-loading-spinner" aria-hidden="true"></span>
+        <span>Creando cuenta de cobro...</span>
     </div>
 </div>
 {% endblock %}
