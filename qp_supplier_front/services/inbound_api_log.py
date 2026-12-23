@@ -8,8 +8,12 @@ Un archivo por doctype, JSON por linea:
 (en el ``logs/`` del bench y en ``sites/<sitio>/logs/``, con rotacion de
 10 MB y 10 backups).
 
-Se registran dos eventos:
+Se registran tres eventos:
 
+* ``received``: via ``auth_hooks`` (``log_inbound_api_request_received``), antes
+  de que ``frappe.api.handle`` despache la ruta; captura metodo y path de todo
+  request a ``/api/resource`` de PO/PR, incluso los que Frappe ignora y responde
+  200 sin insertar (p.ej. ``PUT /api/resource/Purchase Receipt``).
 * ``created``: via doc_events ``after_insert`` (``log_inbound_api_request``).
 * ``failed``: via los controllers override (``log_failed_api_request``), que
   capturan errores como ``LinkValidationError`` en ``_validate_links`` (ocurre
@@ -27,8 +31,10 @@ import logging
 import os
 import traceback
 from logging.handlers import RotatingFileHandler
+from urllib.parse import unquote
 
 API_PREFIX = "/api/"
+RESOURCE_PREFIX = "/api/resource/"
 
 LOG_MODULES = {
     "Purchase Order": "inbound_purchase_order",
@@ -46,6 +52,47 @@ _file_loggers = {}
 def is_api_request(path):
     """True para requests HTTP servidas bajo /api/."""
     return bool(path) and str(path).startswith(API_PREFIX)
+
+
+def resolve_logged_doctype(path):
+    """Devuelve ``(doctype, name)`` si el path es de un doctype logueado."""
+    if not path:
+        return (None, None)
+
+    normalized = unquote(str(path)).split("?", 1)[0]
+    if not normalized.startswith(RESOURCE_PREFIX):
+        return (None, None)
+
+    parts = normalized[len(RESOURCE_PREFIX):].split("/", 1)
+    doctype = parts[0]
+    if doctype not in LOG_MODULES:
+        return (None, None)
+
+    name = parts[1] if len(parts) > 1 else ""
+    return (doctype, name.strip("/") or None)
+
+
+NAMED_RESOURCE_ACTIONS = {
+    "GET": "read",
+    "PUT": "update",
+    "DELETE": "delete",
+}
+
+
+def classify_resource_request(method, name):
+    """Accion que ``frappe.api.handle`` hara con method + path.
+
+    ``ignored`` significa que ningun branch del handler atiende ese method en
+    esa ruta: responde HTTP 200 con ``{}`` sin insertar/actualizar nada.
+    """
+    method = (method or "").upper()
+    if name:
+        return NAMED_RESOURCE_ACTIONS.get(method, "ignored")
+    if method == "GET":
+        return "list"
+    if method == "POST":
+        return "insert"
+    return "ignored"
 
 
 def build_log_record(doctype, response, name=None, supplier=None, path=None,
@@ -66,6 +113,39 @@ def build_log_record(doctype, response, name=None, supplier=None, path=None,
         "payload": raw_body,
         "response": response,
     }
+
+
+def log_inbound_api_request_received():
+    """auth_hooks: registra todo request a ``/api/resource`` de PO / PR.
+
+    Corre en ``frappe.api.validate_auth`` antes de ``frappe.api.handle``, por
+    eso tambien captura metodos/rutas que el handler responde 200 sin insertar.
+    """
+    try:
+        request = _get_request()
+        if request is None:
+            return
+
+        path = getattr(request, "path", None)
+        doctype, name = resolve_logged_doctype(path)
+        if not doctype:
+            return
+
+        meta = _request_meta(request)
+        action = classify_resource_request(meta.get("method"), name)
+        record = build_log_record(
+            doctype=doctype,
+            name=name,
+            response={"action": action, "would_create": action == "insert"},
+            path=path,
+            raw_body=_get_raw_body(request),
+            status_code=None,
+            event="received",
+            **meta
+        )
+        _write(record)
+    except Exception:
+        _log_failure()
 
 
 def log_inbound_api_request(doc, method=None):
