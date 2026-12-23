@@ -70,7 +70,10 @@ $(document).ready(function () {
         });
     });
 
-    $('tbody input[type="checkbox"]').prop("checked", false);
+    // Solo limpia la seleccion masiva de facturas: los checkboxes del banco
+    // de recepciones vienen marcados desde el servidor y deben conservar su
+    // estado (aplicados -> marcados).
+    $('tbody input[name="seleccion"]').prop("checked", false);
 
     $("#go-collections").on("click", function (event) {
         event.preventDefault();
