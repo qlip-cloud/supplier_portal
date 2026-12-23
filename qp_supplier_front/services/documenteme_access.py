@@ -182,6 +182,27 @@ def get_accessible_sync_line_names(user, data=None):
     return _unique_names(names)
 
 
+def can_super_approve_for_bundle(bundle, user=None):
+    """Flag de superaprobador usando el bundle de runtime (real o simulado).
+
+    Con ``super_approvers_fn`` lee la config que corresponde al runtime
+    (en simulacion, el MasterSetup en memoria). Sin el callback cae al
+    lector real para no romper consumidores que no reciben el bundle.
+    """
+    import frappe
+
+    if user is None:
+        user = frappe.session.user
+    fn = (bundle or {}).get("super_approvers_fn")
+    if fn is None:
+        return can_super_approve_current_user()
+    try:
+        rows = fn() or []
+    except Exception:
+        return False
+    return is_configured_super_approver(rows, user)
+
+
 def get_assigned_sync_lines_filters(
     user_roles, user, assigned_line_names_fn, filters=None
 ):

@@ -276,9 +276,11 @@ class TestEnrichDocumentList(unittest.TestCase):
             "qp_supplier_front.services.enrich_document_list.enrich_document_detail"
         ) as mock_detail:
             with patch.dict(sys.modules, {"frappe": frappe_mock}):
-                enrich_document_list([document], "qp_SP_DocumentDetail")
+                enrich_document_list(
+                    [document], "qp_SP_DocumentDetail",
+                    can_super_approve=True)
             mock_detail.assert_called_once_with(
-                document, include_products=None)
+                document, include_products=None, can_super_approve=True)
 
 
 class _FakeReferences(object):

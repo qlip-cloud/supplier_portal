@@ -45,7 +45,7 @@ def _data_api(data, name):
 
 
 def enrich_document_list(documents, doctype, data=None, references=None,
-                         include_products=None):
+                         include_products=None, can_super_approve=None):
     """Enriquece cada documento de la lista con la informacion de contexto.
 
     Con data (facade) lee de ahi (memoria en simulacion); sin data usa frappe.
@@ -56,7 +56,9 @@ def enrich_document_list(documents, doctype, data=None, references=None,
     """
     enrich_supplier_registration(documents, data=data, references=references)
     for doc in documents:
-        _enrich_doc(doc, doctype, data, references, include_products)
+        _enrich_doc(
+            doc, doctype, data, references, include_products,
+            can_super_approve=can_super_approve)
     return documents
 
 
@@ -108,20 +110,25 @@ def _registered_supplier_tax_ids(refs, tax_ids):
 
 
 def _enrich_doc(doc, doctype, data=None, references=None,
-                include_products=None):
+                include_products=None, can_super_approve=None):
     _enrich_detail_lines(doc, doctype, data)
     _enrich_allowance_charges(doc, doctype, data)
     _enrich_attached_files(doc, doctype, data)
     _enrich_assignment(doc, data)
     _enrich_revertible_rejection(doc)
     if data is not None:
-        enrich_document_detail(doc, data=data, references=references,
-                               include_products=include_products)
+        enrich_document_detail(
+            doc, data=data, references=references,
+            include_products=include_products,
+            can_super_approve=can_super_approve)
     elif references is not None:
-        enrich_document_detail(doc, references=references,
-                               include_products=include_products)
+        enrich_document_detail(
+            doc, references=references, include_products=include_products,
+            can_super_approve=can_super_approve)
     else:
-        enrich_document_detail(doc, include_products=include_products)
+        enrich_document_detail(
+            doc, include_products=include_products,
+            can_super_approve=can_super_approve)
 
 
 def _enrich_detail_lines(doc, doctype, data=None):

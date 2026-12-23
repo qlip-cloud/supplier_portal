@@ -17,6 +17,7 @@ import frappe
 from qp_supplier_front.resources.documenteme import runtime
 from qp_supplier_front.resources.response import handler as response
 from qp_supplier_front.services.documenteme_access import (
+    can_super_approve_for_bundle,
     get_accessible_sync_line_names,
     get_assigned_sync_line_names,
     get_assigned_sync_lines_filters,
@@ -46,14 +47,17 @@ def get_detail(doc_name, tab="orders"):
             response(400, "Falta el documento")
             return
 
-        data = runtime.resolve().get("data")
+        components = runtime.resolve()
+        data = components.get("data")
         doc = _resolve_doc(doc_name, data)
         if not doc:
             response(403, "No tiene acceso a la factura")
             return
 
+        can_super_approve = can_super_approve_for_bundle(components)
         enrich_document_list(
-            [doc], DOCTYPE, data=data, include_products=True)
+            [doc], DOCTYPE, data=data, include_products=True,
+            can_super_approve=can_super_approve)
 
         html = frappe.render_template(
             "qp_supplier_front/templates/modal/invoice_detail_body.html",

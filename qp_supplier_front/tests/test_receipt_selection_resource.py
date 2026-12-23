@@ -50,7 +50,8 @@ def _bank(rows):
     ]
 
 
-def _bundle(bank, claim=None, release=None, data=None):
+def _bundle(bank, claim=None, release=None, data=None,
+            super_approvers=None):
     return {
         "data": data,
         "receipt_bank_for_invoice_fn": lambda po, nume: bank,
@@ -58,18 +59,22 @@ def _bundle(bank, claim=None, release=None, data=None):
         "release_receipts_fn": release or (lambda doc, names: None),
         "has_claimed_receipts_fn": lambda nume: False,
         "claimed_invoice_numbers_fn": lambda: set(),
+        "super_approvers_fn": lambda: super_approvers or [],
     }
 
 
 class _Base(unittest.TestCase):
 
     def _setup(self, bank, claim=None, release=None, data=None, doc=None,
-               permission=True):
+               permission=True, super_approvers=None, user="user@example.com"):
         frappe_mock = sys.modules["frappe"]
         frappe_mock.reset_mock()
         frappe_mock.response = {}
+        frappe_mock.session.user = user
         frappe_mock.get_all.return_value = [doc or _doc()]
-        bundle = _bundle(bank, claim=claim, release=release, data=data)
+        bundle = _bundle(
+            bank, claim=claim, release=release, data=data,
+            super_approvers=super_approvers)
         patches = [
             patch.object(infra.runtime, "resolve", lambda: bundle),
             patch.object(infra, "_has_permission", lambda roles: permission),
@@ -82,7 +87,44 @@ class _Base(unittest.TestCase):
         return frappe_mock.response["message"]
 
 
+def _super_rows(user="super@example.com"):
+    return [{
+        "user": user,
+        "enabled": 1,
+        "threshold_amount": 0,
+        "limit_amount": 0,
+        "threshold_percentage": 5,
+        "limit_percentage": 0,
+    }]
+
+
 class TestGetBank(_Base):
+
+    def test_psa_usuario_comun_recibos_no_seleccionables(self):
+        frappe_mock = self._setup(
+            bank=_bank([("R1", 40, None), ("R2", 60, "FAC1")]),
+            doc=_doc(nvfac_esta="PSA"),
+            super_approvers=_super_rows(),
+            user="comun@example.com",
+        )
+        infra.get_bank("DOC1")
+        message = self._message(frappe_mock)
+        self.assertEqual(message["status"], 200)
+        self.assertEqual(
+            [r["selectable"] for r in message["data"]["receipts"]],
+            [False, False])
+
+    def test_psa_superaprobador_recibos_seleccionables(self):
+        frappe_mock = self._setup(
+            bank=_bank([("R1", 40, None), ("R2", 60, "FAC1")]),
+            doc=_doc(nvfac_esta="PSA"),
+            super_approvers=_super_rows(),
+            user="super@example.com",
+        )
+        infra.get_bank("DOC1")
+        data = self._message(frappe_mock)["data"]
+        self.assertEqual(
+            [r["selectable"] for r in data["receipts"]], [True, True])
 
     def test_devuelve_banco_y_clasificacion(self):
         frappe_mock = self._setup(
@@ -204,6 +246,60 @@ class TestApplyBlocks(_Base):
         infra.apply("DOC1", '["R1"]')
         message = self._message(frappe_mock)
         self.assertEqual(message["status"], 403)
+
+
+class TestApplySuperApprovalState(_Base):
+
+    def test_psa_usuario_comun_no_puede_aplicar(self):
+        claim_calls = []
+        release_calls = []
+        bank = _bank([("R1", 40, "FAC1"), ("R2", 60, None)])
+        frappe_mock = self._setup(
+            bank=bank,
+            doc=_doc(nvfac_esta="PSA"),
+            super_approvers=_super_rows(),
+            user="comun@example.com",
+            claim=lambda doc, names: claim_calls.append(names) or [],
+            release=lambda doc, names: release_calls.append(names),
+        )
+        infra.apply("DOC1", '["R2"]')
+        message = self._message(frappe_mock)
+        self.assertEqual(message["status"], 403)
+        self.assertIn("superaprobador", message["msg"])
+        self.assertEqual(claim_calls, [])
+        self.assertEqual(release_calls, [])
+
+    def test_psa_usuario_comun_no_puede_liberar(self):
+        release_calls = []
+        bank = _bank([("R1", 40, "FAC1")])
+        frappe_mock = self._setup(
+            bank=bank,
+            doc=_doc(nvfac_esta="PSA"),
+            super_approvers=_super_rows(),
+            user="comun@example.com",
+            release=lambda doc, names: release_calls.append(names),
+        )
+        infra.apply("DOC1", '[]')
+        message = self._message(frappe_mock)
+        self.assertEqual(message["status"], 403)
+        self.assertIn("superaprobador", message["msg"])
+        self.assertEqual(release_calls, [])
+
+    def test_psa_superaprobador_puede_aplicar(self):
+        claim_calls = []
+        bank = _bank([("R1", 40, None), ("R2", 60, "FAC1")])
+        frappe_mock = self._setup(
+            bank=bank,
+            doc=_doc(nvfac_esta="PSA"),
+            super_approvers=_super_rows(),
+            user="super@example.com",
+            claim=lambda doc, names: claim_calls.append(names) or [],
+        )
+        infra.apply("DOC1", '["R1","R2"]')
+        message = self._message(frappe_mock)
+        self.assertEqual(message["status"], 200)
+        self.assertIn("Recibos aplicados", message["msg"])
+        self.assertEqual(claim_calls, [["R1"]])
 
 
 class TestApplyRelease(_Base):

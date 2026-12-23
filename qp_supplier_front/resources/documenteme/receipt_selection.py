@@ -29,6 +29,9 @@ from qp_supplier_front.resources.documenteme._approve_base import (
     _product_bank_selected,
 )
 from qp_supplier_front.resources.response import handler as response
+from qp_supplier_front.services.documenteme_access import (
+    can_super_approve_for_bundle,
+)
 from qp_supplier_front.uses_cases.documenteme.product_bank import (
     consolidate_invoice_lines,
     homologate_invoice_lines,
@@ -38,6 +41,7 @@ from qp_supplier_front.uses_cases.documenteme.receipt_selection import (
     classify_product_selection,
     classify_selection,
     is_definitive,
+    is_locked_for_user,
     select_claim_release,
     sum_selected,
     validate_apply,
@@ -123,7 +127,7 @@ def _document_invoice_lines(doc):
     return consolidate_invoice_lines(lines), missing
 
 
-def _product_rows(doc):
+def _product_rows(doc, selectable=True):
     """Filas por producto con disponibilidad y lo reclamado por la factura."""
     lines = receipt_consumption_adapter.available_lines(
         doc.get("nvfac_orde"), frappe_module=frappe)
@@ -153,7 +157,7 @@ def _product_rows(doc):
             "idx": line.get("idx") or 0,
             "uom": line.get("uom") or "",
             "claimed_by_me": mine > 0,
-            "selectable": (free > 0 or mine > 0),
+            "selectable": bool(selectable and (free > 0 or mine > 0)),
         })
     return rows
 
@@ -166,8 +170,8 @@ def _lines_by_row(rows):
     }
 
 
-def _product_banco_response(doc):
-    rows = _product_rows(doc)
+def _product_banco_response(doc, selectable=True):
+    rows = _product_rows(doc, selectable=selectable)
     selections = [
         {"receipt_item": row.get("receipt_item"), "qty": row.get("claimed_qty")}
         for row in rows if row.get("claimed_qty")
@@ -200,7 +204,7 @@ def _product_apply_message(classification):
     return "Productos aplicados a la factura."
 
 
-def _apply_products(doc, selections, data):
+def _apply_products(doc, selections, data, is_super=False):
     # Seleccion vacia = liberar lo ya aplicado (desmarcar y aplicar).
     if not selections:
         current = receipt_consumption_adapter.list_for_invoice(
@@ -227,7 +231,8 @@ def _apply_products(doc, selections, data):
 
     rows = _product_rows(doc)
     ok, error, info = validate_product_apply(
-        doc, selections, _lines_by_row(rows), invoice_lines, DEFAULT_EPSILON)
+        doc, selections, _lines_by_row(rows), invoice_lines,
+        DEFAULT_EPSILON, is_super=is_super)
     if not ok:
         response(400, error)
         return
@@ -264,13 +269,21 @@ def get_bank(doc_name):
             response(404, "Factura no encontrada")
             return
 
+        is_super = can_super_approve_for_bundle(components)
+        locked = is_locked_for_user(
+            doc.get("nvfac_esta"), is_super=is_super)
+
         if _product_bank_selected(data):
-            response(200, "ok", _product_banco_response(doc))
+            response(
+                200, "ok",
+                _product_banco_response(doc, selectable=not locked))
             return
 
         bank = components["receipt_bank_for_invoice_fn"](
             doc.get("nvfac_orde"), doc.get("nvfac_nume")
         )
+        if locked:
+            bank = [dict(row, selectable=False) for row in (bank or [])]
         margin_epsilon = _margin_epsilon_resolver(components).epsilon_for(doc)
         response(200, "ok", _banco_response(doc, bank, margin_epsilon))
 
@@ -306,8 +319,17 @@ def apply(doc_name, receipt_names=None, selections=None):
             )
             return
 
+        is_super = can_super_approve_for_bundle(components)
+        if is_locked_for_user(doc.get("nvfac_esta"), is_super=is_super):
+            response(
+                403,
+                "La factura está pendiente de autorización; solo un "
+                "superaprobador puede aplicar o desmarcar recibos",
+            )
+            return
+
         if _product_bank_selected(data):
-            _apply_products(doc, selections, data)
+            _apply_products(doc, selections, data, is_super=is_super)
             return
 
         bank = components["receipt_bank_for_invoice_fn"](
@@ -326,7 +348,7 @@ def apply(doc_name, receipt_names=None, selections=None):
             margin_epsilon = _margin_epsilon_resolver(components).epsilon_for(doc)
             ok, error, classification = validate_apply(
                 doc, receipt_names, bank, DEFAULT_EPSILON,
-                margin_epsilon=margin_epsilon,
+                margin_epsilon=margin_epsilon, is_super=is_super,
             )
             if not ok:
                 response(400, error, {"classification": classification})

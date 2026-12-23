@@ -102,6 +102,17 @@ def expand_super_approver_rows(rows, region_managers=None):
     return expanded
 
 
+def _user_key(user):
+    """Clave de comparacion de usuario: el login B2C puede cambiar el casing.
+
+    El correo del claim de Azure puede venir con mayusculas
+    (p. ej. Juan.Rojas1@davita.com) mientras la configuracion y el User
+    local estan en minusculas. Los correos se comparan sin distinguir
+    mayusculas/minusculas.
+    """
+    return (user or "").strip().lower()
+
+
 def normalize_rows(rows, region_managers=None):
     """Normaliza las filas de configuracion a dicts con numeros.
 
@@ -242,42 +253,49 @@ def eligible_supervisors(rows, diff_amount, diff_percent, invoice_regions=None):
     pertenezca a su region (con multi-OC, a cualquiera de las involucradas).
     """
     users = []
+    seen = set()
     for row in (rows or []):
         if not _row_region_matches(row, invoice_regions):
             continue
         if _matches_amount(row, diff_amount) or _matches_percentage(
             row, diff_percent
         ):
-            if row["user"] not in users:
+            key = _user_key(row["user"])
+            if key not in seen:
+                seen.add(key)
                 users.append(row["user"])
     return users
 
 
 def is_super_approver(rows, user):
     """True si el usuario esta configurado como superaprobador activo."""
-    if not user:
+    key = _user_key(user)
+    if not key:
         return False
-    return any(row["user"] == user for row in (rows or []))
+    return any(_user_key(row["user"]) == key for row in (rows or []))
 
 
 def is_admin_supervisor(rows, user):
     """True si el usuario es superaprobador de tipo Administrador."""
-    if not user:
+    key = _user_key(user)
+    if not key:
         return False
     return any(
-        row["user"] == user and not _clean(row.get("region"))
+        _user_key(row.get("user")) == key
+        and not _clean(row.get("region"))
         for row in (rows or [])
     )
 
 
 def supervisor_regions(rows, user):
     """Regiones en las que el usuario es gerente superaprobador."""
-    if not user:
+    key = _user_key(user)
+    if not key:
         return []
     regions = []
     for row in (rows or []):
         region = _clean(row.get("region"))
-        if row["user"] != user or not region:
+        if _user_key(row.get("user")) != key or not region:
             continue
         if region not in regions:
             regions.append(region)
@@ -303,7 +321,11 @@ def classify(rows, invoice_total, receipts, selected_names=None, user=None,
         )
         if required else []
     )
-    authorized = bool(user and user in supervisors)
+    user_key = _user_key(user)
+    authorized = bool(
+        user_key
+        and any(_user_key(supervisor) == user_key for supervisor in supervisors)
+    )
     return {
         "difference_amount": diff_amount,
         "difference_percentage": diff_percent,

@@ -64,8 +64,13 @@ from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
 from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
     unconsumed_receipts,
 )
+from qp_supplier_front.uses_cases.documenteme.receipt_selection import (
+    is_locked_for_user,
+)
 from qp_supplier_front.uses_cases.documenteme.super_approval import (
     STATE_SUPER_APPROVAL,
+    is_super_approver,
+    normalize_rows,
 )
 
 ALLOWED_ROLES = {"Administrador Documenteme", "Administrador Sede Documenteme"}
@@ -2687,6 +2692,15 @@ def _build_manual_receipt_selection(doc_names, backend="BC"):
     is_service_supplier_fn = cb.get("is_service_supplier_fn", is_service_supplier_doc)
     claim_fn = components.get("claim_receipts_fn")
     is_delivery_order = make_delivery_order_predicate(data)
+    current_user = (cb.get("current_user_fn") or _session_user)()
+    super_approvers_fn = components.get("super_approvers_fn")
+    is_super = False
+    if super_approvers_fn is not None:
+        try:
+            is_super = is_super_approver(
+                normalize_rows(super_approvers_fn() or []), current_user)
+        except Exception:
+            is_super = False
 
     selection = {}
     for doc in get_docs_fn(doc_names):
@@ -2708,6 +2722,10 @@ def _build_manual_receipt_selection(doc_names, backend="BC"):
         ]
         if applied:
             selection[doc.get("name")] = applied
+            continue
+        # En PSA el usuario comun no puede editar recibos; solo el
+        # superaprobador conserva la auto-aplicacion relajada.
+        if is_locked_for_user(doc.get("nvfac_esta"), is_super=is_super):
             continue
         available = unconsumed_receipts(bank)
         if len(available) != 1:
