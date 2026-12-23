@@ -18,6 +18,14 @@ import qp_supplier_front.resources.documenteme.auto_assign as infra_assign
 import qp_supplier_front.resources.documenteme.so_revalidation as so_revalidation
 
 
+def _frappe_mock():
+    fm = MagicMock()
+    fm.flags.in_import = False
+    fm.flags.in_migrate = False
+    fm.flags.in_patch = False
+    return fm
+
+
 def _so_doc(name="805014438:FE11266", orde="54395", tax_id="805014438",
             state="SO", doc_type="F", conv="2"):
     return {
@@ -35,7 +43,7 @@ def _so_doc(name="805014438:FE11266", orde="54395", tax_id="805014438",
 class TestPromotePendingOc(unittest.TestCase):
 
     def _frappe_mock(self, docs, pos, suppliers, current_states=None):
-        fm = MagicMock()
+        fm = _frappe_mock()
 
         def get_all(doctype, filters=None, fields=None, **kwargs):
             if doctype == "qp_SP_DocumentDetail":
@@ -89,7 +97,8 @@ class TestPromotePendingOc(unittest.TestCase):
         result, timeline, reassign_mock = self._run(fm)
 
         self.assertEqual(result, ["805014438:FE11266"])
-        reassign_mock.assert_called_once_with("805014438:FE11266")
+        self.assertEqual(reassign_mock.call_args[0][0], "805014438:FE11266")
+        self.assertIsInstance(reassign_mock.call_args[1].get("cache"), dict)
         timeline.set_state.assert_called_once_with(
             "805014438:FE11266", "E", old_state="SO",
             origin="automatic")
@@ -126,7 +135,7 @@ class TestPromotePendingOc(unittest.TestCase):
         self.assertEqual(doctypes, [
             "qp_SP_DocumentDetail", "Purchase Order", "Supplier"])
         timeline.set_state.assert_called_once()
-        reassign_mock.assert_called_once_with("A")
+        self.assertEqual(reassign_mock.call_args[0][0], "A")
 
     def test_so_sin_oc_valida_no_se_promueve(self):
         docs = [_so_doc(name="B", orde="99999")]
@@ -245,7 +254,7 @@ class TestPromotionMessage(unittest.TestCase):
 class TestRevalidatePendingOc(unittest.TestCase):
 
     def test_promociona_asigna_y_encola_aprobacion(self):
-        fm = MagicMock()
+        fm = _frappe_mock()
         with patch.object(so_revalidation, "frappe", fm), \
              patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
                           return_value=["D1"]) as promote, \
@@ -263,7 +272,7 @@ class TestRevalidatePendingOc(unittest.TestCase):
         self.assertEqual(result["assigned"], ["LINE1"])
 
     def test_sin_promociones_no_asigna_ni_encola(self):
-        fm = MagicMock()
+        fm = _frappe_mock()
         with patch.object(so_revalidation, "frappe", fm), \
              patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
                           return_value=[]) as promote, \
@@ -278,7 +287,7 @@ class TestRevalidatePendingOc(unittest.TestCase):
         self.assertEqual(result["promoted"], [])
 
     def test_puede_omitir_autoaprobacion(self):
-        fm = MagicMock()
+        fm = _frappe_mock()
         with patch.object(so_revalidation, "frappe", fm), \
              patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
                           return_value=["D1"]), \
@@ -294,7 +303,7 @@ class TestPurchaseOrderHook(unittest.TestCase):
     """Hook after_insert de PO: solo encola, sin tocar la base."""
 
     def test_after_insert_encola_job_despues_del_commit(self):
-        fm = MagicMock()
+        fm = _frappe_mock()
         with patch.object(so_revalidation, "frappe", fm):
             result = so_revalidation.after_purchase_order_insert(
                 {"name": "54395"})
@@ -303,21 +312,31 @@ class TestPurchaseOrderHook(unittest.TestCase):
         args, kwargs = fm.enqueue.call_args
         self.assertEqual(args[0], so_revalidation.REVALIDATE_ORDER_JOB_METHOD)
         self.assertEqual(kwargs.get("order_name"), "54395")
-        self.assertEqual(kwargs.get("queue"), "short")
+        self.assertEqual(kwargs.get("queue"), "long")
         self.assertTrue(kwargs.get("enqueue_after_commit"))
         fm.db.sql.assert_not_called()
         fm.get_all.assert_not_called()
 
     def test_after_insert_sin_nombre_no_encola(self):
-        fm = MagicMock()
+        fm = _frappe_mock()
         with patch.object(so_revalidation, "frappe", fm):
             result = so_revalidation.after_purchase_order_insert({})
 
         self.assertIsNone(result)
         fm.enqueue.assert_not_called()
 
+    def test_after_insert_en_migrate_no_encola(self):
+        fm = _frappe_mock()
+        fm.flags.in_migrate = True
+        with patch.object(so_revalidation, "frappe", fm):
+            result = so_revalidation.after_purchase_order_insert(
+                {"name": "54395"})
+
+        self.assertIsNone(result)
+        fm.enqueue.assert_not_called()
+
     def test_after_insert_error_al_encolar_loguea_sin_romper(self):
-        fm = MagicMock()
+        fm = _frappe_mock()
         fm.enqueue.side_effect = RuntimeError("redis caido")
         with patch.object(so_revalidation, "frappe", fm):
             result = so_revalidation.after_purchase_order_insert(
@@ -336,8 +355,9 @@ class TestRevalidateOcForOrder(unittest.TestCase):
                 order_name)
 
     def test_busca_huerfanas_por_oc_y_dispara_flujo(self):
-        fm = MagicMock()
-        fm.get_all.return_value = ["DETAIL-1"]
+        fm = _frappe_mock()
+        fm.get_all.return_value = [
+            {"name": "DETAIL-1", "nvfac_orde": "54395"}]
         with patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
                           return_value=["D1"]) as promote, \
              patch.object(so_revalidation, "run_auto_assign",
@@ -354,7 +374,7 @@ class TestRevalidateOcForOrder(unittest.TestCase):
                 "nvfac_esta": "SO",
                 "nvfac_orde": ["like", "%54395%"],
             },
-            pluck="name",
+            fields=["name", "nvfac_orde"],
         )
         promote.assert_called_once_with(doc_names=["DETAIL-1"], limit=None)
         assign.assert_called_once_with(doc_names=["D1"])
@@ -364,7 +384,7 @@ class TestRevalidateOcForOrder(unittest.TestCase):
         self.assertEqual(result["assigned"], ["LINE1"])
 
     def test_sin_huerfanas_no_dispara_nada(self):
-        fm = MagicMock()
+        fm = _frappe_mock()
         fm.get_all.return_value = []
         with patch.object(so_revalidation, "promote_pending_oc_with_valid_po") as promote, \
              patch.object(so_revalidation, "run_auto_assign") as assign, \
@@ -379,9 +399,40 @@ class TestRevalidateOcForOrder(unittest.TestCase):
         fm.db.commit.assert_not_called()
         self.assertEqual(result["promoted"], [])
 
+    def test_ignora_oc_que_solo_coincide_parcialmente(self):
+        fm = _frappe_mock()
+        fm.get_all.return_value = [
+            {"name": "OTRA", "nvfac_orde": "154395"},
+            {"name": "MULTI", "nvfac_orde": "100, 54395"},
+        ]
+        with patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
+                          return_value=[]) as promote, \
+             patch.object(so_revalidation, "frappe", fm):
+            so_revalidation.revalidate_oc_for_order.__wrapped__.__wrapped__(
+                "54395")
+
+        promote.assert_called_once_with(doc_names=["MULTI"], limit=None)
+
+    def test_en_migrate_no_dispara_autoaprobacion(self):
+        fm = _frappe_mock()
+        fm.flags.in_migrate = True
+        fm.get_all.return_value = [
+            {"name": "DETAIL-1", "nvfac_orde": "54395"}]
+        with patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
+                          return_value=["D1"]), \
+             patch.object(so_revalidation, "run_auto_assign",
+                          return_value=[]), \
+             patch.object(so_revalidation, "run_auto_approve") as approve, \
+             patch.object(so_revalidation, "frappe", fm):
+            result = so_revalidation.revalidate_pending_oc()
+
+        approve.assert_not_called()
+        self.assertEqual(result["promoted"], ["D1"])
+
     def test_si_la_oc_no_es_valida_no_asigna_ni_encola(self):
-        fm = MagicMock()
-        fm.get_all.return_value = ["DETAIL-1"]
+        fm = _frappe_mock()
+        fm.get_all.return_value = [
+            {"name": "DETAIL-1", "nvfac_orde": "54395"}]
         with patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
                           return_value=[]) as promote, \
              patch.object(so_revalidation, "run_auto_assign") as assign, \
@@ -397,7 +448,7 @@ class TestRevalidateOcForOrder(unittest.TestCase):
         self.assertEqual(result["promoted"], [])
 
     def test_error_hace_rollback_y_loguea(self):
-        fm = MagicMock()
+        fm = _frappe_mock()
         fm.get_all.side_effect = RuntimeError("boom")
         with patch.object(so_revalidation, "frappe", fm):
             result = so_revalidation.revalidate_oc_for_order.__wrapped__.__wrapped__(
@@ -413,14 +464,14 @@ class TestBackfillPatch(unittest.TestCase):
     def test_patch_revalida_todo_sin_limite(self):
         import qp_supplier_front.patches.promote_pending_oc_with_valid_po as patch_mod
 
-        fm = MagicMock()
+        fm = _frappe_mock()
         fm.db.table_exists.return_value = True
         with patch.object(patch_mod, "frappe", fm), \
              patch.object(so_revalidation, "revalidate_pending_oc",
                           return_value={"promoted": ["D1"]}) as reval:
             patch_mod.execute()
 
-        reval.assert_called_once_with(limit=None)
+        reval.assert_called_once_with(limit=None, auto_approve=False)
         fm.db.commit.assert_called()
 
 

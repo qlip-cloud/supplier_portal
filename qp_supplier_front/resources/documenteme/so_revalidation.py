@@ -36,6 +36,9 @@ from qp_supplier_front.resources.documenteme.auto_assign import (
     promote_pending_oc_with_valid_po,
     run_auto_assign,
 )
+from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
+    parse_purchase_orders,
+)
 from qp_supplier_front.uses_cases.documenteme.timeline_origin import (
     automatic_timeline,
     system_job,
@@ -47,25 +50,46 @@ REVALIDATE_ORDER_JOB_METHOD = (
 )
 
 
+def _is_running_in_bulk(frappe_module):
+    """True en migrate/import/patch: no encolar trabajo por cada OC."""
+    flags = getattr(frappe_module, "flags", None)
+    return bool(
+        getattr(flags, "in_import", False)
+        or getattr(flags, "in_migrate", False)
+        or getattr(flags, "in_patch", False)
+    )
+
+
 def _pending_oc_names_for_order(order_name):
-    """Nombres de detalles en SO cuya OC declarada referencia `order_name`."""
+    """Nombres de detalles en SO cuya OC declarada referencia `order_name`.
+
+    El LIKE acota la busqueda y luego se confirma el token exacto con el
+    parser de OC (evita falsos positivos como 54395 vs 154395).
+    """
     if not order_name:
         return []
-    return frappe.get_all(
+    rows = frappe.get_all(
         "qp_SP_DocumentDetail",
         filters={
             "nvfac_esta": "SO",
             "nvfac_orde": ["like", "%{0}%".format(order_name)],
         },
-        pluck="name",
+        fields=["name", "nvfac_orde"],
     ) or []
+    names = []
+    for row in rows:
+        if order_name in parse_purchase_orders(row.get("nvfac_orde")):
+            name = row.get("name")
+            if name:
+                names.append(name)
+    return names
 
 
 def _enqueue_revalidation_for_order(order_name):
     frappe.enqueue(
         REVALIDATE_ORDER_JOB_METHOD,
         order_name=order_name,
-        queue="short",
+        queue="long",
         timeout=300,
         enqueue_after_commit=True,
     )
@@ -82,6 +106,10 @@ def after_purchase_order_insert(doc, method=None):
     else:
         order_name = getattr(doc, "name", None)
     if not order_name:
+        return None
+    # Durante migrate/import/patch no se encola por cada OC: en migrate
+    # frappe.enqueue se ejecuta en linea y el backfill corre aparte.
+    if _is_running_in_bulk(frappe):
         return None
 
     try:
@@ -138,7 +166,7 @@ def revalidate_pending_oc(doc_names=None, limit=None, auto_approve=True):
 
     assigned = run_auto_assign(doc_names=promoted) or []
     approve_result = None
-    if auto_approve:
+    if auto_approve and not _is_running_in_bulk(frappe):
         # Confirmar la promocion/asignacion antes de encolar la aprobacion.
         frappe.db.commit()
         approve_result = run_auto_approve(enqueue=True, doc_names=promoted)

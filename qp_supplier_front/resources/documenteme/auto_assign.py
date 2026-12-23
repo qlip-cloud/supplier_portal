@@ -187,6 +187,7 @@ def promote_pending_oc_with_valid_po(doc_names=None, limit=None):
         return []
 
     timeline = RealTimelineAdapter(frappe_module=frappe)
+    cache = new_assignment_cache()
     promoted = []
     for doc, valid_orders in promotable:
         detail_name = doc.get("name")
@@ -199,7 +200,7 @@ def promote_pending_oc_with_valid_po(doc_names=None, limit=None):
         timeline.set_state(
             detail_name, "E", old_state=STATE_PENDING_PURCHASE_ORDER,
             origin=ORIGIN_AUTOMATIC)
-        reassign = reassign_to_oc_group(detail_name)
+        reassign = reassign_to_oc_group(detail_name, cache=cache)
         timeline.add_assignment(
             detail_name,
             _build_promotion_message(valid_orders, reassign),
@@ -697,7 +698,7 @@ def _unique(items):
     return unique
 
 
-def reassign_to_oc_group(detail_name):
+def reassign_to_oc_group(detail_name, cache=None):
     """Prepara la reasignacion de la factura al grupo de su OC.
 
     Resuelve el grupo `(oc_type, headquarter)` de las OC de la factura. Si no
@@ -719,7 +720,8 @@ def reassign_to_oc_group(detail_name):
     orders = parse_purchase_orders(doc.get("nvfac_orde"))
     emails = []
     valid_context = False
-    cache = new_assignment_cache()
+    if cache is None:
+        cache = new_assignment_cache()
     for order in orders:
         oc_context = get_oc_context(order)
         if not oc_context:

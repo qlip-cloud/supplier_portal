@@ -10,7 +10,11 @@ creacion de OC:
 
 - SO con OC valida (existe + pertenece al proveedor) -> E,
 - reasigna al grupo de la OC, registra el historial automatico,
-- ejecuta la asignacion normal y encola la aprobacion automatica si aplica.
+- ejecuta la asignacion normal.
+
+No dispara la autoaprobacion: durante migrate `frappe.enqueue` se ejecuta en
+linea y aprobaria facturas dentro del propio migrate. Las facturas quedan en
+E (En Validacion) asignadas, igual que tras la asignacion manual.
 
 Es idempotente: solo actua sobre facturas que siguen en SO y con OC valida;
 si no hay ninguna, no hace nada.
@@ -36,5 +40,5 @@ def execute():
     )
 
     with timeline_origin(ORIGIN_AUTOMATIC):
-        revalidate_pending_oc(limit=None)
+        revalidate_pending_oc(limit=None, auto_approve=False)
     frappe.db.commit()
