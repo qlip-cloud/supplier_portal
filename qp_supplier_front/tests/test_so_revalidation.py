@@ -356,7 +356,7 @@ class TestBackfillPatch(unittest.TestCase):
 
 class TestSchedulerHook(unittest.TestCase):
 
-    def test_job_registrado_diario_a_las_doce(self):
+    def test_job_registrado_cada_hora(self):
         import qp_supplier_front.hooks as hooks
 
         job = (
@@ -364,5 +364,5 @@ class TestSchedulerHook(unittest.TestCase):
             "run_so_revalidation_job"
         )
         cron = hooks.scheduler_events.get("cron", {})
-        self.assertIn(job, cron.get("0 12 * * *") or [])
-        self.assertNotIn(job, cron.get("*/10 * * * *") or [])
+        self.assertIn(job, cron.get("0 * * * *") or [])
+        self.assertNotIn(job, cron.get("0 12 * * *") or [])

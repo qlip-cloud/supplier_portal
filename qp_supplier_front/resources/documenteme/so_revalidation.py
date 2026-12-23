@@ -10,7 +10,7 @@ en `SO` cuando la OC ya es valida. La OC valida se calcula con el mismo
 criterio de la asignacion/entrega: existe la Purchase Order y pertenece al
 proveedor de la factura (`valid_purchase_orders`).
 
-Disparo: job diario (12:00) con lock Redis para
+Disparo: job cada hora (minuto 0) con lock Redis para
 evitar corridas simultaneas. No hay hooks por Purchase Order: las POs llegan
 por cargas masivas (REST/SQL) y consultar la tabla de detalles por cada PO
 seria costoso. El job hace un numero fijo de consultas (detalles SO con OC,
@@ -78,7 +78,7 @@ def revalidate_pending_oc(doc_names=None, limit=BATCH_LIMIT,
 
 @system_job
 def run_so_revalidation_job():
-    """Entrypoint del scheduler (diario a las 12:00).
+    """Entrypoint del scheduler (cada hora, minuto 0).
 
     Lock Redis single-flight: si ya hay una corrida en curso retorna
     `skipped` sin consultar la base. Cualquier error se registra sin romper

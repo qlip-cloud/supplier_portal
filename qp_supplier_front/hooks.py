@@ -151,7 +151,9 @@ scheduler_events = {
 			"qp_supplier_front.uses_cases.documents.sync_all_whitelist.sync_all"
 		],
 		"0 12 * * *": [
-			"qp_supplier_front.taks.sync.all",
+			"qp_supplier_front.taks.sync.all"
+		],
+		"0 * * * *": [
 			"qp_supplier_front.resources.documenteme.so_revalidation.run_so_revalidation_job"
 		],
 		"0 1 * * *": [
