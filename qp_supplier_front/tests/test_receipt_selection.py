@@ -12,8 +12,10 @@ import unittest
 
 from qp_supplier_front.uses_cases.documenteme.receipt_selection import (
     DEFINITIVE_STATES,
+    STATE_SUPER_APPROVAL,
     classify_selection,
     is_definitive,
+    is_locked_for_user,
     select_claim_release,
     sum_selected,
     validate_apply,
@@ -60,6 +62,27 @@ class TestIsDefinitive(unittest.TestCase):
     def test_estados_no_definitivos(self):
         for status in ("E", "V", "T"):
             self.assertFalse(is_definitive(status))
+
+
+class TestIsLockedForUser(unittest.TestCase):
+
+    def test_definitivos_bloqueados_para_todos(self):
+        for status in DEFINITIVE_STATES:
+            self.assertTrue(is_locked_for_user(status, is_super=False))
+            self.assertTrue(is_locked_for_user(status, is_super=True))
+
+    def test_psa_bloqueado_para_usuario_comun(self):
+        self.assertTrue(
+            is_locked_for_user(STATE_SUPER_APPROVAL, is_super=False))
+
+    def test_psa_permitido_para_superaprobador(self):
+        self.assertFalse(
+            is_locked_for_user(STATE_SUPER_APPROVAL, is_super=True))
+
+    def test_estados_no_definitivos_siguen_abiertos(self):
+        for status in ("E", "V", "T", "SO", "SR"):
+            self.assertFalse(is_locked_for_user(status, is_super=False))
+            self.assertFalse(is_locked_for_user(status, is_super=True))
 
 
 class TestSumSelected(unittest.TestCase):
@@ -140,6 +163,22 @@ class TestValidateApply(unittest.TestCase):
         ok, error, _ = validate_apply(doc, ["R1"], bank, 0.01)
         self.assertFalse(ok)
         self.assertIn("definitivo", error)
+
+    def test_psa_usuario_comun_bloquea(self):
+        doc = _doc(nvfac_esta="PSA")
+        bank = [_receipt("R1", 40)]
+        ok, error, _ = validate_apply(doc, ["R1"], bank, 0.01)
+        self.assertFalse(ok)
+        self.assertIn("superaprobador", error)
+
+    def test_psa_superaprobador_permite(self):
+        doc = _doc(nvfac_esta="PSA")
+        bank = [_receipt("R1", 40)]
+        ok, error, classification = validate_apply(
+            doc, ["R1"], bank, 0.01, is_super=True)
+        self.assertTrue(ok)
+        self.assertEqual(error, "")
+        self.assertEqual(classification, "parcial")
 
     def test_sin_seleccion_bloquea(self):
         ok, error, classification = validate_apply(_doc(), [], [], 0.01)

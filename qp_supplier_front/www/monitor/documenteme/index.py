@@ -94,7 +94,9 @@ def get_context(context):
 
     documents = get_paginated_filtered(0, doctype, order_by, filters, data=data)
 
-    enrich_document_list(documents, doctype, data=data)
+    enrich_document_list(
+        documents, doctype, data=data,
+        can_super_approve=context.can_super_approve)
     for document in documents:
         document["auto_approve_processing"] = bool(
             document.get("nvfac_esta") == "V"
