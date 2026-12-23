@@ -232,9 +232,9 @@ scheduler_events = {
 # Authentication and authorization
 # --------------------------------
 
-# auth_hooks = [
-# 	"qp_supplier_front.auth.validate"
-# ]
+auth_hooks = [
+	"qp_supplier_front.services.inbound_api_log.log_inbound_api_request_received"
+]
 
 # Fixtures
 fixtures = [
