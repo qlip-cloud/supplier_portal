@@ -16,6 +16,10 @@ sin data usa el real.
 from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
     parse_purchase_orders,
 )
+from qp_supplier_front.uses_cases.documenteme.receipt_selection import (
+    STATE_SUPER_APPROVAL,
+    is_locked_for_user,
+)
 from qp_supplier_front.uses_cases.documenteme.timeline_origin import (
     automatic_timeline,
 )
@@ -27,7 +31,7 @@ INLINE_RECEIPT_LIMIT = 10
 
 
 def enrich_document_detail(document, data=None, references=None,
-                           include_products=None):
+                           include_products=None, can_super_approve=None):
     """Enriquece el detalle de un documento con referencias inyectadas.
 
     - data: facade de datos (None en modo real; en memoria en modo simulador).
@@ -37,6 +41,9 @@ def enrich_document_detail(document, data=None, references=None,
     - include_products: None decide automaticamente segun los limites inline
       (camino del listado). True fuerza el detalle completo (modal). False
       fuerza solo el resumen.
+    - can_super_approve: si el usuario de la peticion es superaprobador
+      configurado. En ``PSA`` solo el superaprobador puede editar el banco;
+      si se omite y el estado es ``PSA`` se resuelve contra el usuario actual.
     """
     document["factura_interna"] = ""
     purchase_order_number = document.get("nvfac_orde") or ""
@@ -61,6 +68,7 @@ def enrich_document_detail(document, data=None, references=None,
     valid_orders = _valid_orders(refs, document, purchase_order_number)
     limited = _resolve_detail_limited(refs, valid_orders, include_products)
     document["detail_limited"] = limited
+    can_super = _resolve_can_super_approve(document, can_super_approve)
     if valid_orders:
         _enrich_purchase_orders(
             document, purchase_order_number, valid_orders, references, data,
@@ -69,10 +77,11 @@ def enrich_document_detail(document, data=None, references=None,
             document, purchase_order_number, valid_orders, references, data,
             include_products=not limited)
         _enrich_receipt_bank(
-            document, purchase_order_number, valid_orders, references, data)
+            document, purchase_order_number, valid_orders, references, data,
+            can_super_approve=can_super)
         _enrich_receipts_detail(
             document, purchase_order_number, valid_orders, references, data,
-            include_products=not limited)
+            include_products=not limited, can_super_approve=can_super)
         if not limited:
             _enrich_price_mismatch(document, references, data)
         _update_status_if_fully_paid(
@@ -132,6 +141,21 @@ def _enrich_detail_totals(document):
         float(row.get("monto") or 0) for row in claimed)
     document["receipts_free_total"] = sum(
         float(row.get("monto") or 0) for row in free)
+
+
+def _resolve_can_super_approve(document, can_super_approve):
+    """Flag de superaprobador sin consultar la config si el estado no es PSA."""
+    if can_super_approve is not None:
+        return bool(can_super_approve)
+    if document.get("nvfac_esta") != STATE_SUPER_APPROVAL:
+        return False
+    try:
+        from qp_supplier_front.services.documenteme_access import (
+            can_super_approve_current_user,
+        )
+        return bool(can_super_approve_current_user())
+    except Exception:
+        return False
 
 
 def _resolve_references(data, references):
@@ -538,19 +562,18 @@ def build_receipt_products(items):
     return products
 
 
-DEFINITIVE_VIEW_STATES = ("BCC", "PA", "PR", "A", "R", "FE")
-
 
 def _enrich_receipt_bank(document, purchase_order_number, valid_orders=None,
-                         references=None, data=None):
+                         references=None, data=None, can_super_approve=False):
     """Banco de recepciones visible para la seleccion manual de la factura.
 
     Es un pool compartido entre TODAS las OC de la factura:
-    - Estado no definitivo: se listan los recibos reclamables (no reclamados
-      + los reclamados por esta factura) con checkbox.
-    - Estado definitivo: solo se muestran los recibos reclamados por la
-      factura, sin checkbox (hide_unselected_recibos = True oculta los no
-      seleccionados).
+    - Estado no definitivo (o PSA visto por un superaprobador): se listan los
+      recibos reclamables (no reclamados + los reclamados por esta factura)
+      con checkbox.
+    - Estado definitivo (o PSA visto por un usuario comun): solo se muestran
+      los recibos reclamados por la factura, sin checkbox
+      (hide_unselected_recibos = True oculta los no seleccionados).
     Cada fila incluye la OC (`oc`) a la que pertenece el recibo.
     """
     refs = _resolve_references(data, references)
@@ -559,7 +582,8 @@ def _enrich_receipt_bank(document, purchase_order_number, valid_orders=None,
         else parse_purchase_orders(purchase_order_number)
     )
     invoice_number = document.get("nvfac_nume")
-    definitive = document.get("nvfac_esta") in DEFINITIVE_VIEW_STATES
+    definitive = is_locked_for_user(
+        document.get("nvfac_esta"), is_super=can_super_approve)
     document["hide_unselected_recibos"] = definitive
 
     if definitive:
@@ -609,20 +633,22 @@ def _bank_for_invoice_rows(refs, orders, invoice_number):
 
 
 def _enrich_receipts_detail(document, purchase_order_number, valid_orders=None,
-                            references=None, data=None, include_products=True):
+                            references=None, data=None, include_products=True,
+                            can_super_approve=False):
     """Detalle unificado por recepcion: cabecera + productos agrupados.
 
-    En estados definitivos se muestran solo los recibos reclamados por la
-    factura (igual que el banco). En el resto se muestran TODAS las recepciones
-    de las OC validas, marcando si son reclamables/estan tomadas por otra
-    factura. Cada recibo lleva su OC (`oc`).
+    En estados definitivos (o PSA para un usuario comun) se muestran solo los
+    recibos reclamados por la factura (igual que el banco). En el resto se
+    muestran TODAS las recepciones de las OC validas, marcando si son
+    reclamables/estan tomadas por otra factura. Cada recibo lleva su OC (`oc`).
     """
     refs = _resolve_references(data, references)
     orders = (
         list(valid_orders) if valid_orders is not None
         else parse_purchase_orders(purchase_order_number)
     )
-    definitive = document.get("nvfac_esta") in DEFINITIVE_VIEW_STATES
+    definitive = is_locked_for_user(
+        document.get("nvfac_esta"), is_super=can_super_approve)
     bank = document.get("banco_recepciones") or []
     bank_by_name = {row.get("name"): row for row in bank}
 

@@ -51,6 +51,7 @@ from qp_supplier_front.uses_cases.documenteme.conversion import (
 from qp_supplier_front.uses_cases.documenteme.no_purchase_order import (
     DEFAULT_ASSIGN_WHEN_NO_ACTION,
     INVOICE_TYPE_ALL,
+    STATE_PENDING_PURCHASE_ORDER,
     invoice_type_of,
     is_pending_purchase_order,
 )
@@ -456,6 +457,34 @@ def _order_is_valid(invoice, order, po_exists_fn, po_supplier_match_fn):
     return True
 
 
+def valid_purchase_orders(invoice, po_exists_fn, po_supplier_match_fn):
+    """OC declaradas en la factura que existen y son del proveedor.
+
+    Unico calculo de "OC valida" compartido por la asignacion, la
+    revalidacion de facturas en `SO` y el backfill. Conserva el orden de
+    aparicion y no importa Frappe: recibe los callbacks como parametros.
+    """
+    orders = parse_purchase_orders((invoice or {}).get("nvfac_orde"))
+    return [
+        order for order in orders
+        if _order_is_valid(
+            invoice, order, po_exists_fn, po_supplier_match_fn)
+    ]
+
+
+def should_promote_pending_oc(invoice, valid_orders):
+    """True si una factura en `SO` ya tiene una OC valida y debe salir de SO.
+
+    `SO` es permitido cuando la OC declarada no es valida (no existe o es de
+    otro proveedor); si la OC ya es valida la factura no puede permanecer
+    en "Sin OC".
+    """
+    return (
+        (invoice or {}).get("nvfac_esta") == STATE_PENDING_PURCHASE_ORDER
+        and bool(valid_orders)
+    )
+
+
 def _plan_for(resolve_assignment_fn, resolve_emails_fn, oc_type, headquarter,
               has_receipt, invoice_type):
     """Plan de asignacion de una OC (o del caso sin OC)."""
@@ -613,11 +642,8 @@ def auto_assign(
             continue
 
         orders = parse_purchase_orders(invoice.get("nvfac_orde"))
-        valid_orders = [
-            order for order in orders
-            if _order_is_valid(
-                invoice, order, po_exists_fn, po_supplier_match_fn)
-        ]
+        valid_orders = valid_purchase_orders(
+            invoice, po_exists_fn, po_supplier_match_fn)
         bank = _pool_receipt_bank(get_receipt_bank_fn, valid_orders)
         has_receipt = bool(bank)
         cash = is_cash_invoice(invoice.get("nvfac_conv"))

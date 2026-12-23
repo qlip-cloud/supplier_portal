@@ -27,6 +27,9 @@ from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
     DEFAULT_EPSILON,
     receipt_amount,
 )
+from qp_supplier_front.uses_cases.documenteme.super_approval import (
+    STATE_SUPER_APPROVAL,
+)
 
 # Estados en los que la factura ya no permite aplicar/desmarcar recibos.
 DEFINITIVE_STATES = ("BCC", "PA", "PR", "A", "R", "FE")
@@ -93,13 +96,28 @@ def is_definitive(status):
     return status in DEFINITIVE_STATES
 
 
-def validate_apply(doc, selected_names, bank, epsilon=DEFAULT_EPSILON):
+def is_locked_for_user(status, is_super=False):
+    """True si el usuario no puede aplicar ni liberar recibos en el estado.
+
+    Los estados definitivos bloquean a todos. ``PSA`` (Por Autorizacion)
+    queda bloqueado para usuarios normales y solo lo puede editar un
+    superaprobador configurado.
+    """
+    if is_definitive(status):
+        return True
+    if status == STATE_SUPER_APPROVAL:
+        return not bool(is_super)
+    return False
+
+
+def validate_apply(doc, selected_names, bank, epsilon=DEFAULT_EPSILON,
+                   is_super=False):
     """Valida que la seleccion manual pueda aplicarse.
 
     Retorna (ok, error, classification):
-    - ok: False si la factura esta en estado definitivo, no hay recibos
-      seleccionados, o algun recibo seleccionado ya no esta disponible
-      (reclamado por otra factura).
+    - ok: False si la factura esta en estado definitivo o en ``PSA`` sin ser
+      superaprobador, no hay recibos seleccionados, o algun recibo
+      seleccionado ya no esta disponible (reclamado por otra factura).
     - classification: "parcial"/"completo"/"excede" cuando la validacion se
       puede calcular; None si ok es False por otro motivo.
 
@@ -112,6 +130,11 @@ def validate_apply(doc, selected_names, bank, epsilon=DEFAULT_EPSILON):
         return False, (
             "La factura está en un estado definitivo ({}); no se puede "
             "aplicar ni desmarcar recibos".format(status or "")
+        ), None
+    if is_locked_for_user(status, is_super=is_super):
+        return False, (
+            "La factura está pendiente de autorización; solo un "
+            "superaprobador puede aplicar o desmarcar recibos"
         ), None
 
     invoice_number = doc.get("nvfac_nume")

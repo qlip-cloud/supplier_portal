@@ -225,7 +225,7 @@ class TestBuildManualReceiptSelection(unittest.TestCase):
                 "qp_invoice": qp_invoice}
 
     def _run(self, docs, bank, active_count=1, service=False, names=None,
-             backend="BC"):
+             backend="BC", super_approvers=None, user="user@example.com"):
         claimed = []
 
         def claim(doc, names):
@@ -235,15 +235,18 @@ class TestBuildManualReceiptSelection(unittest.TestCase):
         bundle = {
             "data": None,
             "claim_receipts_fn": claim,
+            "super_approvers_fn": lambda: super_approvers or [],
             "approve_callbacks": {
                 "get_docs_fn": lambda requested: [
                     doc for doc in docs if doc.get("name") in list(requested)
                 ],
                 "receipt_bank_fn": lambda po: bank,
                 "is_service_supplier_fn": lambda doc: service,
+                "current_user_fn": lambda: user,
             },
         }
         frappe_mock = MagicMock()
+        frappe_mock.session.user = user
         frappe_mock.get_all.return_value = [
             {"name": "ACT{}".format(index), "nvfac_orde": "PO1"}
             for index in range(active_count)
@@ -283,6 +286,34 @@ class TestBuildManualReceiptSelection(unittest.TestCase):
     def test_relajado_excedido_aplica_automaticamente(self):
         bank = [self._receipt("R1", 140, None)]
         selection, claimed = self._run([self._doc()], bank, active_count=1)
+        self.assertEqual(selection, {"DOC1": ["R1"]})
+        self.assertEqual(claimed, [("DOC1", ["R1"])])
+
+    def test_psa_usuario_comun_no_aplica_automaticamente(self):
+        bank = [self._receipt("R1", 100, None)]
+        selection, claimed = self._run(
+            [self._doc(nvfac_esta="PSA")], bank, active_count=1,
+            super_approvers=[{
+                "user": "super@example.com", "enabled": 1,
+                "threshold_amount": 0, "limit_amount": 0,
+                "threshold_percentage": 5, "limit_percentage": 0,
+            }],
+            user="comun@example.com",
+        )
+        self.assertEqual(selection, {})
+        self.assertEqual(claimed, [])
+
+    def test_psa_superaprobador_conserva_auto_aplicacion(self):
+        bank = [self._receipt("R1", 100, None)]
+        selection, claimed = self._run(
+            [self._doc(nvfac_esta="PSA")], bank, active_count=1,
+            super_approvers=[{
+                "user": "super@example.com", "enabled": 1,
+                "threshold_amount": 0, "limit_amount": 0,
+                "threshold_percentage": 5, "limit_percentage": 0,
+            }],
+            user="super@example.com",
+        )
         self.assertEqual(selection, {"DOC1": ["R1"]})
         self.assertEqual(claimed, [("DOC1", ["R1"])])
 

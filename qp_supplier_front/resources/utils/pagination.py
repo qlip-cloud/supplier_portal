@@ -105,7 +105,9 @@ def render_pagination(page, key, doctype, supplier_id, doctype_detail, order_by,
                     doc["assigned_to_name"] = "Asignado a:\n" + "\n".join("- " + name for name in names)
                 else:
                     doc["assigned_to_name"] = None
-                enrich_document_detail(doc, include_products=None)
+                enrich_document_detail(
+                    doc, include_products=None,
+                    can_super_approve=can_super_approve)
                 doc["auto_approve_processing"] = bool(
                     doc.get("nvfac_esta") == "V"
                     and is_processing(doc.get("name"))
@@ -168,7 +170,10 @@ def render_row(doc_name):
             response(403, "No tiene acceso a la factura")
             return
 
-        enrich_document_list([doc], "qp_SP_DocumentDetail")
+        can_super_approve = can_super_approve_current_user()
+        enrich_document_list(
+            [doc], "qp_SP_DocumentDetail",
+            can_super_approve=can_super_approve)
         doc["auto_approve_processing"] = bool(
             doc.get("nvfac_esta") == "V" and is_processing(doc.get("name")))
 
@@ -176,7 +181,7 @@ def render_row(doc_name):
             "qp_supplier_front/templates/list/documenteme_sales_invoices/row.html",
             {
                 "row": doc,
-                "can_super_approve": can_super_approve_current_user(),
+                "can_super_approve": can_super_approve,
                 "documenteme_backend": get_sync_backend(),
                 "is_sede_documenteme": is_sede_documenteme(frappe.get_roles()),
                 "can_reassign": can_reassign_documenteme(frappe.get_roles()),
