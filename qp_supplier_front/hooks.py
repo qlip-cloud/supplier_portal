@@ -136,6 +136,10 @@ doc_events = {
     }
 }
 
+on_login = [
+    "qp_supplier_front.redirect.login.normalize_login_user"
+]
+
 on_session_creation = [
     "qp_supplier_front.redirect.login.on_session_creation_redirect"
 ]
