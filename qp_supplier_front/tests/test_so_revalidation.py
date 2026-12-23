@@ -5,7 +5,7 @@ test_so_revalidation.py
 Reevaluacion automatica de facturas documenteme en estado SO ("Sin OC"):
 - promocion SO -> E cuando la OC declarada ya es valida (existe + proveedor),
   con reasignacion al grupo de la OC e historial automatico.
-- hook after_insert de Purchase Order: proceso directo para facturas huerfanas (sin N+1).
+- hook after_insert de Purchase Order: encola un job en segundo plano (post-commit) que promueve las huerfanas.
 - backfill (patch) que aplica la misma revalidacion a las facturas trabadas.
 
 Infraestructura con `frappe` mockeado: no requiere base de datos.
@@ -291,19 +291,62 @@ class TestRevalidatePendingOc(unittest.TestCase):
 
 
 class TestPurchaseOrderHook(unittest.TestCase):
-    """Hook after_insert de PO: proceso directo para facturas huerfanas."""
+    """Hook after_insert de PO: solo encola, sin tocar la base."""
+
+    def test_after_insert_encola_job_despues_del_commit(self):
+        fm = MagicMock()
+        with patch.object(so_revalidation, "frappe", fm):
+            result = so_revalidation.after_purchase_order_insert(
+                {"name": "54395"})
+
+        self.assertIsNone(result)
+        args, kwargs = fm.enqueue.call_args
+        self.assertEqual(args[0], so_revalidation.REVALIDATE_ORDER_JOB_METHOD)
+        self.assertEqual(kwargs.get("order_name"), "54395")
+        self.assertEqual(kwargs.get("queue"), "short")
+        self.assertTrue(kwargs.get("enqueue_after_commit"))
+        fm.db.sql.assert_not_called()
+        fm.get_all.assert_not_called()
+
+    def test_after_insert_sin_nombre_no_encola(self):
+        fm = MagicMock()
+        with patch.object(so_revalidation, "frappe", fm):
+            result = so_revalidation.after_purchase_order_insert({})
+
+        self.assertIsNone(result)
+        fm.enqueue.assert_not_called()
+
+    def test_after_insert_error_al_encolar_loguea_sin_romper(self):
+        fm = MagicMock()
+        fm.enqueue.side_effect = RuntimeError("redis caido")
+        with patch.object(so_revalidation, "frappe", fm):
+            result = so_revalidation.after_purchase_order_insert(
+                {"name": "54395"})
+
+        self.assertIsNone(result)
+        fm.log_error.assert_called_once()
+
+
+class TestRevalidateOcForOrder(unittest.TestCase):
+    """Job en segundo plano: busca huerfanas, promueve, asigna y encola."""
+
+    def _run(self, fm, order_name="54395"):
+        with patch.object(so_revalidation, "frappe", fm):
+            return so_revalidation.revalidate_oc_for_order.__wrapped__.__wrapped__(
+                order_name)
 
     def test_busca_huerfanas_por_oc_y_dispara_flujo(self):
         fm = MagicMock()
         fm.get_all.return_value = ["DETAIL-1"]
-        with patch.object(so_revalidation, "frappe", fm), \
-             patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
+        with patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
                           return_value=["D1"]) as promote, \
              patch.object(so_revalidation, "run_auto_assign",
                           return_value=["LINE1"]) as assign, \
-             patch.object(so_revalidation, "_enqueue_auto_approve_after_commit",
-                          ) as enqueue_approve:
-            result = so_revalidation.promote_pending_oc_for_order("54395")
+             patch.object(so_revalidation, "run_auto_approve",
+                          return_value={"enqueued": 1}) as approve, \
+             patch.object(so_revalidation, "frappe", fm):
+            result = so_revalidation.revalidate_oc_for_order.__wrapped__.__wrapped__(
+                "54395")
 
         fm.get_all.assert_called_once_with(
             "qp_SP_DocumentDetail",
@@ -315,86 +358,54 @@ class TestPurchaseOrderHook(unittest.TestCase):
         )
         promote.assert_called_once_with(doc_names=["DETAIL-1"], limit=None)
         assign.assert_called_once_with(doc_names=["D1"])
-        enqueue_approve.assert_called_once_with(["D1"])
+        approve.assert_called_once_with(enqueue=True, doc_names=["D1"])
+        self.assertEqual(fm.db.commit.call_count, 2)
         self.assertEqual(result["promoted"], ["D1"])
         self.assertEqual(result["assigned"], ["LINE1"])
 
     def test_sin_huerfanas_no_dispara_nada(self):
         fm = MagicMock()
         fm.get_all.return_value = []
-        with patch.object(so_revalidation, "frappe", fm), \
-             patch.object(so_revalidation, "promote_pending_oc_with_valid_po") as promote, \
+        with patch.object(so_revalidation, "promote_pending_oc_with_valid_po") as promote, \
              patch.object(so_revalidation, "run_auto_assign") as assign, \
-             patch.object(so_revalidation, "_enqueue_auto_approve_after_commit") as enq:
-            result = so_revalidation.promote_pending_oc_for_order("54395")
+             patch.object(so_revalidation, "run_auto_approve") as approve, \
+             patch.object(so_revalidation, "frappe", fm):
+            result = so_revalidation.revalidate_oc_for_order.__wrapped__.__wrapped__(
+                "54395")
 
         promote.assert_not_called()
         assign.assert_not_called()
-        enq.assert_not_called()
+        approve.assert_not_called()
+        fm.db.commit.assert_not_called()
         self.assertEqual(result["promoted"], [])
 
     def test_si_la_oc_no_es_valida_no_asigna_ni_encola(self):
         fm = MagicMock()
         fm.get_all.return_value = ["DETAIL-1"]
-        with patch.object(so_revalidation, "frappe", fm), \
-             patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
+        with patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
                           return_value=[]) as promote, \
              patch.object(so_revalidation, "run_auto_assign") as assign, \
-             patch.object(so_revalidation, "_enqueue_auto_approve_after_commit") as enq:
-            result = so_revalidation.promote_pending_oc_for_order("54395")
+             patch.object(so_revalidation, "run_auto_approve") as approve, \
+             patch.object(so_revalidation, "frappe", fm):
+            result = so_revalidation.revalidate_oc_for_order.__wrapped__.__wrapped__(
+                "54395")
 
         promote.assert_called_once()
         assign.assert_not_called()
-        enq.assert_not_called()
+        approve.assert_not_called()
+        fm.db.commit.assert_not_called()
         self.assertEqual(result["promoted"], [])
 
-    def test_encola_aprobacion_despues_del_commit(self):
+    def test_error_hace_rollback_y_loguea(self):
         fm = MagicMock()
+        fm.get_all.side_effect = RuntimeError("boom")
         with patch.object(so_revalidation, "frappe", fm):
-            so_revalidation._enqueue_auto_approve_after_commit(["D1"])
+            result = so_revalidation.revalidate_oc_for_order.__wrapped__.__wrapped__(
+                "54395")
 
-        args, kwargs = fm.enqueue.call_args
-        self.assertEqual(
-            args[0], so_revalidation.AUTO_APPROVE_JOB_METHOD)
-        self.assertEqual(kwargs.get("doc_names"), ["D1"])
-        self.assertEqual(kwargs.get("queue"), "short")
-        self.assertTrue(kwargs.get("enqueue_after_commit"))
-
-    def test_after_insert_guarda_con_savepoint_y_libera(self):
-        fm = MagicMock()
-        with patch.object(so_revalidation, "frappe", fm), \
-             patch.object(so_revalidation, "promote_pending_oc_for_order",
-                          return_value={"promoted": ["D1"]}) as promote:
-            result = so_revalidation.after_purchase_order_insert(
-                {"name": "54395"})
-
-        promote.assert_called_once_with("54395")
-        sqls = [call[0][0] for call in fm.db.sql.call_args_list]
-        self.assertIn("SAVEPOINT documenteme_so_revalidation", sqls)
-        self.assertIn("RELEASE SAVEPOINT documenteme_so_revalidation", sqls)
-        self.assertEqual(result["promoted"], ["D1"])
-
-    def test_after_insert_error_hace_rollback_al_savepoint_y_loguea(self):
-        fm = MagicMock()
-        with patch.object(so_revalidation, "frappe", fm), \
-             patch.object(so_revalidation, "promote_pending_oc_for_order",
-                          side_effect=RuntimeError("boom")):
-            result = so_revalidation.after_purchase_order_insert(
-                {"name": "54395"})
-
-        self.assertIsNone(result)
-        sqls = [call[0][0] for call in fm.db.sql.call_args_list]
-        self.assertIn(
-            "ROLLBACK TO SAVEPOINT documenteme_so_revalidation", sqls)
+        self.assertTrue(result.get("error"))
+        fm.db.rollback.assert_called_once()
         fm.log_error.assert_called_once()
-
-    def test_after_insert_sin_nombre_no_hace_nada(self):
-        fm = MagicMock()
-        with patch.object(so_revalidation, "frappe", fm):
-            result = so_revalidation.after_purchase_order_insert({})
-
-        self.assertIsNone(result)
-        fm.db.sql.assert_not_called()
 
 
 class TestBackfillPatch(unittest.TestCase):
