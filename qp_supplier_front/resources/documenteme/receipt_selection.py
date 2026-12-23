@@ -18,10 +18,14 @@ from frappe import parse_json
 from qp_supplier_front.resources.documenteme import runtime
 from qp_supplier_front.resources.documenteme._approve_base import _has_permission
 from qp_supplier_front.resources.response import handler as response
+from qp_supplier_front.services.documenteme_access import (
+    can_super_approve_for_bundle,
+)
 from qp_supplier_front.uses_cases.documenteme.receipt_bank import DEFAULT_EPSILON
 from qp_supplier_front.uses_cases.documenteme.receipt_selection import (
     classify_selection,
     is_definitive,
+    is_locked_for_user,
     select_claim_release,
     sum_selected,
     validate_apply,
@@ -93,6 +97,9 @@ def get_bank(doc_name):
         bank = components["receipt_bank_for_invoice_fn"](
             doc.get("nvfac_orde"), doc.get("nvfac_nume")
         )
+        is_super = can_super_approve_for_bundle(components)
+        if is_locked_for_user(doc.get("nvfac_esta"), is_super=is_super):
+            bank = [dict(row, selectable=False) for row in (bank or [])]
         response(200, "ok", _banco_response(doc, bank))
 
     except Exception as error:
@@ -126,6 +133,15 @@ def apply(doc_name, receipt_names=None):
             )
             return
 
+        is_super = can_super_approve_for_bundle(components)
+        if is_locked_for_user(doc.get("nvfac_esta"), is_super=is_super):
+            response(
+                403,
+                "La factura está pendiente de autorización; solo un "
+                "superaprobador puede aplicar o desmarcar recibos",
+            )
+            return
+
         bank = components["receipt_bank_for_invoice_fn"](
             doc.get("nvfac_orde"), doc.get("nvfac_nume")
         )
@@ -140,7 +156,7 @@ def apply(doc_name, receipt_names=None):
             classification = "parcial"
         else:
             ok, error, classification = validate_apply(
-                doc, receipt_names, bank, DEFAULT_EPSILON
+                doc, receipt_names, bank, DEFAULT_EPSILON, is_super=is_super
             )
             if not ok:
                 response(400, error, {"classification": classification})

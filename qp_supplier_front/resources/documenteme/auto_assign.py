@@ -10,7 +10,11 @@ from qp_supplier_front.resources.documenteme.auto_reject import (
     po_exists as _po_exists,
     resolve_rule as _resolve_rule,
 )
+from qp_supplier_front.infrastructure.adapters.timeline_adapter import (
+    RealTimelineAdapter,
+)
 from qp_supplier_front.resources.documenteme._approve_base import (
+    get_supplier_by_tax_id as _get_supplier_by_tax_id,
     is_service_supplier_doc as _is_service_supplier_doc,
     po_supplier_match,
 )
@@ -26,9 +30,12 @@ from qp_supplier_front.uses_cases.documenteme.auto_assign import (
     merge_user_preferences,
     resolve_assignee_emails,
     resolve_assignment,
+    should_promote_pending_oc,
+    valid_purchase_orders,
 )
 from qp_supplier_front.uses_cases.documenteme.no_purchase_order import (
     INVOICE_TYPE_CREDIT,
+    STATE_PENDING_PURCHASE_ORDER,
 )
 from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
     parse_purchase_orders,
@@ -38,6 +45,168 @@ from qp_supplier_front.uses_cases.documenteme.timeline_origin import (
     automatic_timeline,
     system_job,
 )
+
+
+def _pending_oc_documents(doc_names=None):
+    """Facturas en SO con OC declarada (candidatas a revalidacion)."""
+    filters = {
+        "nvfac_esta": STATE_PENDING_PURCHASE_ORDER,
+        "nvfac_orde": ["!=", ""],
+    }
+    if doc_names is not None:
+        names = [name for name in doc_names if name]
+        if not names:
+            return []
+        filters["name"] = ["in", names]
+    return frappe.get_all(
+        "qp_SP_DocumentDetail",
+        filters=filters,
+        fields=[
+            "name", "nvfac_nume", "nvpro_ndoc", "nvfac_orde",
+            "nvfac_esta", "nvfac_conv", "nvtip_docu", "document_sync_line",
+        ],
+    ) or []
+
+
+def _purchase_orders_by_name(order_names):
+    """Mapa oc -> supplier de las Purchase Order consultadas (1 consulta)."""
+    names = [name for name in (order_names or []) if name]
+    if not names:
+        return {}
+    rows = frappe.get_all(
+        "Purchase Order",
+        filters={"name": ["in", names]},
+        fields=["name", "supplier"],
+    ) or []
+    return {
+        row.get("name"): row.get("supplier")
+        for row in rows if row.get("name")
+    }
+
+
+def _supplier_by_tax_id_map(tax_ids):
+    """Mapa tax_id -> Supplier de un lote de facturas (1 consulta).
+
+    Si un tax_id tiene mas de un Supplier, delega en la resolucion real para
+    conservar exactamente el criterio de `po_supplier_match`.
+    """
+    ids = [tax_id for tax_id in (tax_ids or []) if tax_id]
+    if not ids:
+        return {}
+    rows = frappe.get_all(
+        "Supplier",
+        filters={"tax_id": ["in", ids]},
+        fields=["name", "tax_id"],
+    ) or []
+    grouped = {}
+    for row in rows:
+        tax_id = row.get("tax_id")
+        supplier = row.get("name")
+        if tax_id and supplier:
+            grouped.setdefault(tax_id, []).append(supplier)
+    mapping = {}
+    for tax_id, suppliers in grouped.items():
+        if len(suppliers) == 1:
+            mapping[tax_id] = suppliers[0]
+            continue
+        mapping[tax_id] = _get_supplier_by_tax_id(tax_id)
+    return mapping
+
+
+def _validation_callbacks(po_supplier_by_name, supplier_by_tax_id):
+    """Callbacks en memoria equivalentes a po_exists/po_supplier_match."""
+    def po_exists(order):
+        return bool(order) and order in po_supplier_by_name
+
+    def po_supplier_match(probe):
+        order = (probe or {}).get("nvfac_orde")
+        supplier = supplier_by_tax_id.get((probe or {}).get("nvpro_ndoc"))
+        if not order or not supplier:
+            return False
+        return po_supplier_by_name.get(order) == supplier
+
+    return po_exists, po_supplier_match
+
+
+def _build_promotion_message(orders, reassign):
+    """Mensaje de historial para la promocion automatica SO -> E."""
+    message = "OC válida detectada automáticamente: {0}.".format(
+        ", ".join(orders or []))
+    reassign = reassign or {}
+    if reassign.get("reassigned"):
+        previous = ", ".join(reassign.get("previous") or []) or "-"
+        current = ", ".join(reassign.get("users") or []) or "-"
+        return message + " Reasignado de: {0} a: {1}.".format(
+            previous, current)
+    if reassign.get("reason") == "sin_grupo":
+        return message + (
+            " No se encontro grupo para la OC; se conservan los asignados "
+            "actuales.")
+    return message
+
+
+def promote_pending_oc_with_valid_po(doc_names=None, limit=None):
+    """Pasa de SO a E las facturas cuya OC declarada ya es valida.
+
+    Regla: una factura en "Sin OC" con una OC existente y del proveedor no
+    puede quedarse en SO. Revalida en lote (sin N+1), registra la transicion
+    en el historial automatico y prepara la reasignacion al grupo de la OC.
+    Luego `run_auto_assign`/`revalidate_pending_oc` completan el flujo normal.
+
+    Devuelve los nombres de los detalles promovidos.
+    """
+    docs = _pending_oc_documents(doc_names)
+    if not docs:
+        return []
+
+    order_names = []
+    tax_ids = []
+    for doc in docs:
+        for order in parse_purchase_orders(doc.get("nvfac_orde")):
+            if order not in order_names:
+                order_names.append(order)
+        tax_id = doc.get("nvpro_ndoc")
+        if tax_id and tax_id not in tax_ids:
+            tax_ids.append(tax_id)
+
+    po_supplier_by_name = _purchase_orders_by_name(order_names)
+    supplier_by_tax_id = _supplier_by_tax_id_map(tax_ids)
+    po_exists, po_supplier_match = _validation_callbacks(
+        po_supplier_by_name, supplier_by_tax_id)
+
+    promotable = []
+    for doc in docs:
+        valid_orders = valid_purchase_orders(
+            doc, po_exists, po_supplier_match)
+        if should_promote_pending_oc(doc, valid_orders):
+            promotable.append((doc, valid_orders))
+
+    if limit is not None:
+        promotable = promotable[:int(limit)]
+    if not promotable:
+        return []
+
+    timeline = RealTimelineAdapter(frappe_module=frappe)
+    cache = new_assignment_cache()
+    promoted = []
+    for doc, valid_orders in promotable:
+        detail_name = doc.get("name")
+        if not detail_name:
+            continue
+        current_state = frappe.db.get_value(
+            "qp_SP_DocumentDetail", detail_name, "nvfac_esta")
+        if current_state != STATE_PENDING_PURCHASE_ORDER:
+            continue
+        timeline.set_state(
+            detail_name, "E", old_state=STATE_PENDING_PURCHASE_ORDER,
+            origin=ORIGIN_AUTOMATIC)
+        reassign = reassign_to_oc_group(detail_name, cache=cache)
+        timeline.add_assignment(
+            detail_name,
+            _build_promotion_message(valid_orders, reassign),
+            origin=ORIGIN_AUTOMATIC)
+        promoted.append(detail_name)
+    return promoted
 
 
 @system_job
@@ -51,6 +220,8 @@ def run_auto_assign(doc_names=None):
     assign_without_po = source.assign_without_po_enabled()
     backend = _resolve_backend(source)
     cache = new_assignment_cache()
+
+    promote_pending_oc_with_valid_po(doc_names=doc_names)
 
     return auto_assign_core(
         candidates_fn=get_candidates,
@@ -463,7 +634,7 @@ def add_assignees(sync_line_name, users):
     if not changed:
         return
 
-    line.save()
+    line.save(ignore_permissions=True)
     _record_automatic_assignment(sync_line_name, users)
 
 
@@ -527,7 +698,7 @@ def _unique(items):
     return unique
 
 
-def reassign_to_oc_group(detail_name):
+def reassign_to_oc_group(detail_name, cache=None):
     """Prepara la reasignacion de la factura al grupo de su OC.
 
     Resuelve el grupo `(oc_type, headquarter)` de las OC de la factura. Si no
@@ -549,7 +720,8 @@ def reassign_to_oc_group(detail_name):
     orders = parse_purchase_orders(doc.get("nvfac_orde"))
     emails = []
     valid_context = False
-    cache = new_assignment_cache()
+    if cache is None:
+        cache = new_assignment_cache()
     for order in orders:
         oc_context = get_oc_context(order)
         if not oc_context:
@@ -589,7 +761,7 @@ def reassign_to_oc_group(detail_name):
 
     line.assigned_to = None
     line.set("assigned_users", [])
-    line.save()
+    line.save(ignore_permissions=True)
 
     return {
         "reassigned": True,

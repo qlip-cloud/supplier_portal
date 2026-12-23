@@ -154,6 +154,42 @@ class TestEnrichReceiptBank(unittest.TestCase):
             [r["name"] for r in doc["banco_recepciones"]], ["R1"])
         self.assertFalse(doc["banco_recepciones"][0]["selectable"])
 
+    def test_psa_usuario_comun_solo_recibos_vinculados_no_editables(self):
+        doc = _doc(nvfac_esta="PSA")
+        self._ctx(doc)
+        enrich_document_detail(
+            doc, references=_FakeRefs(), can_super_approve=False)
+        self.assertTrue(doc["hide_unselected_recibos"])
+        self.assertEqual(
+            [r["name"] for r in doc["banco_recepciones"]], ["R1"])
+        self.assertFalse(doc["banco_recepciones"][0]["selectable"])
+        self.assertEqual(
+            [r["name"] for r in doc["recepciones_detalle"]], ["R1"])
+        self.assertFalse(doc["recepciones_detalle"][0]["selectable"])
+        self.assertTrue(doc["recepciones_detalle"][0]["claimed_by_me"])
+
+    def test_psa_superaprobador_banco_editable(self):
+        doc = _doc(nvfac_esta="PSA")
+        self._ctx(doc)
+        enrich_document_detail(
+            doc, references=_FakeRefs(), can_super_approve=True)
+        self.assertFalse(doc["hide_unselected_recibos"])
+        self.assertEqual(
+            [r["name"] for r in doc["banco_recepciones"]], ["R2"])
+        self.assertTrue(doc["banco_recepciones"][0]["selectable"])
+
+    def test_psa_sin_flag_resuelve_usuario_actual(self):
+        doc = _doc(nvfac_esta="PSA")
+        self._ctx(doc)
+        with patch(
+            "qp_supplier_front.services.documenteme_access"
+            ".can_super_approve_current_user",
+            return_value=True,
+        ):
+            enrich_document_detail(doc, references=_FakeRefs())
+        self.assertFalse(doc["hide_unselected_recibos"])
+        self.assertTrue(doc["banco_recepciones"][0]["selectable"])
+
 
 if __name__ == "__main__":
     unittest.main()

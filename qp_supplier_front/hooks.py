@@ -112,7 +112,10 @@ doc_events = {
     },
     "Purchase Order": {
         "before_insert": "qp_supplier_front.uses_cases.purchase_order.set_name",
-        "after_insert": "qp_supplier_front.services.inbound_api_log.log_inbound_api_request"
+        "after_insert": [
+            "qp_supplier_front.services.inbound_api_log.log_inbound_api_request",
+            "qp_supplier_front.resources.documenteme.so_revalidation.after_purchase_order_insert"
+        ]
     },
     "Purchase Receipt": {
         "before_insert": "qp_supplier_front.uses_cases.receipts.set_name",
@@ -132,6 +135,10 @@ doc_events = {
         "before_save": "qp_supplier_front.resources.documenteme.timeline.on_document_before_save"
     }
 }
+
+on_login = [
+    "qp_supplier_front.redirect.login.normalize_login_user"
+]
 
 on_session_creation = [
     "qp_supplier_front.redirect.login.on_session_creation_redirect"
@@ -232,9 +239,9 @@ scheduler_events = {
 # Authentication and authorization
 # --------------------------------
 
-# auth_hooks = [
-# 	"qp_supplier_front.auth.validate"
-# ]
+auth_hooks = [
+	"qp_supplier_front.services.inbound_api_log.log_inbound_api_request_received"
+]
 
 # Fixtures
 fixtures = [
