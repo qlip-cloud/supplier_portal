@@ -387,8 +387,8 @@ class TestHookWiring(unittest.TestCase):
         )
 
     def test_purchase_order_logs_api_creations(self):
-        self.assertEqual(
-            hooks.doc_events["Purchase Order"]["after_insert"], HOOK_PATH
+        self.assertIn(
+            HOOK_PATH, hooks.doc_events["Purchase Order"]["after_insert"]
         )
 
     def test_purchase_receipt_keeps_existing_trigger_and_logs(self):

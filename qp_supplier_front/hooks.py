@@ -112,7 +112,10 @@ doc_events = {
     },
     "Purchase Order": {
         "before_insert": "qp_supplier_front.uses_cases.purchase_order.set_name",
-        "after_insert": "qp_supplier_front.services.inbound_api_log.log_inbound_api_request"
+        "after_insert": [
+            "qp_supplier_front.services.inbound_api_log.log_inbound_api_request",
+            "qp_supplier_front.resources.documenteme.so_revalidation.after_purchase_order_insert"
+        ]
     },
     "Purchase Receipt": {
         "before_insert": "qp_supplier_front.uses_cases.receipts.set_name",
@@ -152,9 +155,6 @@ scheduler_events = {
 		],
 		"0 12 * * *": [
 			"qp_supplier_front.taks.sync.all"
-		],
-		"0 * * * *": [
-			"qp_supplier_front.resources.documenteme.so_revalidation.run_so_revalidation_job"
 		],
 		"0 1 * * *": [
 			"qp_supplier_front.uses_cases.purchase_invoice.sync_by_supplier.sync_incremental"

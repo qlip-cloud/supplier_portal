@@ -5,7 +5,7 @@ test_so_revalidation.py
 Reevaluacion automatica de facturas documenteme en estado SO ("Sin OC"):
 - promocion SO -> E cuando la OC declarada ya es valida (existe + proveedor),
   con reasignacion al grupo de la OC e historial automatico.
-- job periodico acotado con lock (sin N+1 de consultas).
+- hook after_insert de Purchase Order: proceso directo para facturas huerfanas (sin N+1).
 - backfill (patch) que aplica la misma revalidacion a las facturas trabadas.
 
 Infraestructura con `frappe` mockeado: no requiere base de datos.
@@ -255,7 +255,7 @@ class TestRevalidatePendingOc(unittest.TestCase):
                           return_value={"enqueued": 1}) as approve:
             result = so_revalidation.revalidate_pending_oc()
 
-        promote.assert_called_once_with(doc_names=None, limit=200)
+        promote.assert_called_once_with(doc_names=None, limit=None)
         assign.assert_called_once_with(doc_names=["D1"])
         approve.assert_called_once_with(enqueue=True, doc_names=["D1"])
         fm.db.commit.assert_called()
@@ -290,52 +290,111 @@ class TestRevalidatePendingOc(unittest.TestCase):
         approve.assert_not_called()
 
 
-class TestSoRevalidationJob(unittest.TestCase):
+class TestPurchaseOrderHook(unittest.TestCase):
+    """Hook after_insert de PO: proceso directo para facturas huerfanas."""
 
-    def test_si_lock_tomado_no_ejecuta(self):
+    def test_busca_huerfanas_por_oc_y_dispara_flujo(self):
+        fm = MagicMock()
+        fm.get_all.return_value = ["DETAIL-1"]
+        with patch.object(so_revalidation, "frappe", fm), \
+             patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
+                          return_value=["D1"]) as promote, \
+             patch.object(so_revalidation, "run_auto_assign",
+                          return_value=["LINE1"]) as assign, \
+             patch.object(so_revalidation, "_enqueue_auto_approve_after_commit",
+                          ) as enqueue_approve:
+            result = so_revalidation.promote_pending_oc_for_order("54395")
+
+        fm.get_all.assert_called_once_with(
+            "qp_SP_DocumentDetail",
+            filters={
+                "nvfac_esta": "SO",
+                "nvfac_orde": ["like", "%54395%"],
+            },
+            pluck="name",
+        )
+        promote.assert_called_once_with(doc_names=["DETAIL-1"], limit=None)
+        assign.assert_called_once_with(doc_names=["D1"])
+        enqueue_approve.assert_called_once_with(["D1"])
+        self.assertEqual(result["promoted"], ["D1"])
+        self.assertEqual(result["assigned"], ["LINE1"])
+
+    def test_sin_huerfanas_no_dispara_nada(self):
+        fm = MagicMock()
+        fm.get_all.return_value = []
+        with patch.object(so_revalidation, "frappe", fm), \
+             patch.object(so_revalidation, "promote_pending_oc_with_valid_po") as promote, \
+             patch.object(so_revalidation, "run_auto_assign") as assign, \
+             patch.object(so_revalidation, "_enqueue_auto_approve_after_commit") as enq:
+            result = so_revalidation.promote_pending_oc_for_order("54395")
+
+        promote.assert_not_called()
+        assign.assert_not_called()
+        enq.assert_not_called()
+        self.assertEqual(result["promoted"], [])
+
+    def test_si_la_oc_no_es_valida_no_asigna_ni_encola(self):
+        fm = MagicMock()
+        fm.get_all.return_value = ["DETAIL-1"]
+        with patch.object(so_revalidation, "frappe", fm), \
+             patch.object(so_revalidation, "promote_pending_oc_with_valid_po",
+                          return_value=[]) as promote, \
+             patch.object(so_revalidation, "run_auto_assign") as assign, \
+             patch.object(so_revalidation, "_enqueue_auto_approve_after_commit") as enq:
+            result = so_revalidation.promote_pending_oc_for_order("54395")
+
+        promote.assert_called_once()
+        assign.assert_not_called()
+        enq.assert_not_called()
+        self.assertEqual(result["promoted"], [])
+
+    def test_encola_aprobacion_despues_del_commit(self):
+        fm = MagicMock()
+        with patch.object(so_revalidation, "frappe", fm):
+            so_revalidation._enqueue_auto_approve_after_commit(["D1"])
+
+        args, kwargs = fm.enqueue.call_args
+        self.assertEqual(
+            args[0], so_revalidation.AUTO_APPROVE_JOB_METHOD)
+        self.assertEqual(kwargs.get("doc_names"), ["D1"])
+        self.assertEqual(kwargs.get("queue"), "short")
+        self.assertTrue(kwargs.get("enqueue_after_commit"))
+
+    def test_after_insert_guarda_con_savepoint_y_libera(self):
         fm = MagicMock()
         with patch.object(so_revalidation, "frappe", fm), \
-             patch.object(so_revalidation.sync_lock, "acquire",
-                          return_value=None), \
-             patch.object(so_revalidation.sync_lock, "release") as release, \
-             patch.object(so_revalidation, "revalidate_pending_oc") as reval:
-            result = so_revalidation.run_so_revalidation_job.__wrapped__()
+             patch.object(so_revalidation, "promote_pending_oc_for_order",
+                          return_value={"promoted": ["D1"]}) as promote:
+            result = so_revalidation.after_purchase_order_insert(
+                {"name": "54395"})
 
-        self.assertTrue(result["skipped"])
-        reval.assert_not_called()
-        release.assert_not_called()
-
-    def test_ejecuta_y_libera_el_lock(self):
-        fm = MagicMock()
-        with patch.object(so_revalidation, "frappe", fm), \
-             patch.object(so_revalidation.sync_lock, "acquire",
-                          return_value={"token": "T1"}), \
-             patch.object(so_revalidation.sync_lock, "release") as release, \
-             patch.object(so_revalidation, "revalidate_pending_oc",
-                          return_value={"promoted": ["D1"]}) as reval:
-            result = so_revalidation.run_so_revalidation_job.__wrapped__()
-
-        reval.assert_called_once()
-        fm.db.commit.assert_called_once()
-        release.assert_called_once_with(
-            so_revalidation.LOCK_DOMAIN, "T1")
+        promote.assert_called_once_with("54395")
+        sqls = [call[0][0] for call in fm.db.sql.call_args_list]
+        self.assertIn("SAVEPOINT documenteme_so_revalidation", sqls)
+        self.assertIn("RELEASE SAVEPOINT documenteme_so_revalidation", sqls)
         self.assertEqual(result["promoted"], ["D1"])
 
-    def test_error_hace_rollback_log_y_libera_lock(self):
+    def test_after_insert_error_hace_rollback_al_savepoint_y_loguea(self):
         fm = MagicMock()
         with patch.object(so_revalidation, "frappe", fm), \
-             patch.object(so_revalidation.sync_lock, "acquire",
-                          return_value={"token": "T2"}), \
-             patch.object(so_revalidation.sync_lock, "release") as release, \
-             patch.object(so_revalidation, "revalidate_pending_oc",
+             patch.object(so_revalidation, "promote_pending_oc_for_order",
                           side_effect=RuntimeError("boom")):
-            result = so_revalidation.run_so_revalidation_job.__wrapped__()
+            result = so_revalidation.after_purchase_order_insert(
+                {"name": "54395"})
 
-        self.assertTrue(result.get("error"))
-        fm.db.rollback.assert_called_once()
+        self.assertIsNone(result)
+        sqls = [call[0][0] for call in fm.db.sql.call_args_list]
+        self.assertIn(
+            "ROLLBACK TO SAVEPOINT documenteme_so_revalidation", sqls)
         fm.log_error.assert_called_once()
-        release.assert_called_once_with(
-            so_revalidation.LOCK_DOMAIN, "T2")
+
+    def test_after_insert_sin_nombre_no_hace_nada(self):
+        fm = MagicMock()
+        with patch.object(so_revalidation, "frappe", fm):
+            result = so_revalidation.after_purchase_order_insert({})
+
+        self.assertIsNone(result)
+        fm.db.sql.assert_not_called()
 
 
 class TestBackfillPatch(unittest.TestCase):
@@ -354,15 +413,31 @@ class TestBackfillPatch(unittest.TestCase):
         fm.db.commit.assert_called()
 
 
-class TestSchedulerHook(unittest.TestCase):
+class TestHookWiring(unittest.TestCase):
 
-    def test_job_registrado_cada_hora(self):
+    def test_purchase_order_after_insert_dispara_revalidacion(self):
         import qp_supplier_front.hooks as hooks
 
-        job = (
-            "qp_supplier_front.resources.documenteme.so_revalidation."
-            "run_so_revalidation_job"
+        after_insert = hooks.doc_events["Purchase Order"]["after_insert"]
+        self.assertIsInstance(after_insert, list)
+        self.assertIn(
+            "qp_supplier_front.services.inbound_api_log.log_inbound_api_request",
+            after_insert,
         )
-        cron = hooks.scheduler_events.get("cron", {})
-        self.assertIn(job, cron.get("0 * * * *") or [])
-        self.assertNotIn(job, cron.get("0 12 * * *") or [])
+        self.assertIn(
+            "qp_supplier_front.resources.documenteme.so_revalidation."
+            "after_purchase_order_insert",
+            after_insert,
+        )
+
+    def test_no_hay_job_periodico_de_revalidacion(self):
+        import qp_supplier_front.hooks as hooks
+
+        all_jobs = []
+        for jobs in hooks.scheduler_events.get("cron", {}).values():
+            all_jobs.extend(jobs or [])
+        self.assertNotIn(
+            "qp_supplier_front.resources.documenteme.so_revalidation."
+            "run_so_revalidation_job",
+            all_jobs,
+        )

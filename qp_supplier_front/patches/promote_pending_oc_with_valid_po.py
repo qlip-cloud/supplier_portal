@@ -5,7 +5,8 @@ Backfill: saca de SO ("Sin OC") las facturas cuya OC declarada ya es valida.
 
 Las facturas que quedaron en SO cuando la Purchase Order aun no existia en el
 sistema no se reevaluaban cuando la PO se sincronizaba despues. Este patch
-aplica una unica vez la misma revalidacion del job periodico:
+aplica una unica vez la misma revalidacion que dispara el hook de creacion
+de OC:
 
 - SO con OC valida (existe + pertenece al proveedor) -> E,
 - reasigna al grupo de la OC, registra el historial automatico,

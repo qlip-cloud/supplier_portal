@@ -633,7 +633,7 @@ def add_assignees(sync_line_name, users):
     if not changed:
         return
 
-    line.save()
+    line.save(ignore_permissions=True)
     _record_automatic_assignment(sync_line_name, users)
 
 
@@ -759,7 +759,7 @@ def reassign_to_oc_group(detail_name):
 
     line.assigned_to = None
     line.set("assigned_users", [])
-    line.save()
+    line.save(ignore_permissions=True)
 
     return {
         "reassigned": True,
