@@ -16,6 +16,8 @@ from qp_supplier_front.uses_cases.documenteme.auto_assign import (
     resolve_assignee_emails,
     resolve_assignment,
     should_auto_assign,
+    should_promote_pending_oc,
+    valid_purchase_orders,
 )
 
 
@@ -1193,3 +1195,50 @@ class TestAutoAssignOrderUser(unittest.TestCase):
         self.assertEqual(auto_assign(**callbacks), ["FAC001"])
         self.assertEqual(calls, [("FAC001", ["ana@x.com"])])
         self.assertEqual(alerts, [])
+
+
+class TestValidPurchaseOrders(unittest.TestCase):
+    """Helper compartido: OC de la factura que existen y son del proveedor."""
+
+    def test_retorna_solo_oc_existentes_y_del_proveedor(self):
+        invoice = {
+            "nvfac_orde": "OC1, OC2, OC3",
+            "nvpro_ndoc": "900",
+        }
+        valid = valid_purchase_orders(
+            invoice,
+            po_exists_fn=lambda order: order in ("OC1", "OC2", "OC3"),
+            po_supplier_match_fn=lambda probe: probe.get("nvfac_orde") == "OC2",
+        )
+        self.assertEqual(valid, ["OC2"])
+
+    def test_sin_oc_retorna_vacio(self):
+        self.assertEqual(valid_purchase_orders({}, None, None), [])
+
+    def test_oc_inexistente_no_es_valida(self):
+        invoice = {"nvfac_orde": "OC1", "nvpro_ndoc": "900"}
+        valid = valid_purchase_orders(
+            invoice,
+            po_exists_fn=lambda order: False,
+            po_supplier_match_fn=lambda probe: True,
+        )
+        self.assertEqual(valid, [])
+
+
+class TestShouldPromotePendingOc(unittest.TestCase):
+    """SO con OC valida debe salir de Sin OC."""
+
+    def test_so_con_oc_valida_se_promueve(self):
+        self.assertTrue(should_promote_pending_oc(
+            {"nvfac_esta": "SO"}, ["54395"]))
+
+    def test_so_sin_oc_valida_no_se_promueve(self):
+        self.assertFalse(should_promote_pending_oc(
+            {"nvfac_esta": "SO"}, []))
+
+    def test_estado_distinto_de_so_no_se_promueve(self):
+        self.assertFalse(should_promote_pending_oc(
+            {"nvfac_esta": "E"}, ["54395"]))
+
+    def test_sin_documento_no_se_promueve(self):
+        self.assertFalse(should_promote_pending_oc(None, ["54395"]))
