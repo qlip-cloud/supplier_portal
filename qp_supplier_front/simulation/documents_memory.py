@@ -23,6 +23,13 @@ from qp_supplier_front.uses_cases.documenteme.notification_state import (
     resolve_state,
     resolve_ueve,
 )
+from qp_supplier_front.uses_cases.documents.sync_logs import (
+    attempt_fingerprint,
+    find_repeated_attempt,
+    next_attempt_count,
+    summarize_documents_response,
+    summarize_response,
+)
 
 LINE_FIELDS = [
     "nvfac_cont", "nvtip_docu", "nvfac_nume", "nvfac_cufe", "nvpro_nomb",
@@ -100,14 +107,16 @@ def memory_create_sync_log(store, supplier_id, tax_id, endpoint_code,
         "tax_id": tax_id,
         "endpoint_code": endpoint_code,
         "payload": payload,
-        "response": json.dumps(response) if not isinstance(response, str) else response,
+        "response": summarize_documents_response(response),
         "status": "Success" if status == 200 else "Error",
     }
     if status != 200:
         if isinstance(response, dict):
-            row["error_message"] = response.get("Description") or json.dumps(response)
+            row["error_message"] = (
+                response.get("Description") or summarize_response(response)
+            )
         else:
-            row["error_message"] = json.dumps(response)
+            row["error_message"] = summarize_response(response)
     return store.insert("qp_SP_DocumentSyncLog", row)
 
 
@@ -221,14 +230,30 @@ def memory_get_log_company_tax_id(store, log_name):
 
 
 def memory_log_sync_attempt(store, line_name, status, error_message, response):
+    summary = summarize_response(response)
+    fingerprint = attempt_fingerprint(status, error_message, summary)
+    existing = store.query(
+        "qp_SP_DetailSyncAttempt", filters={"parent": line_name}
+    )
+    repeated = find_repeated_attempt(existing, fingerprint)
+    now = _now_str()
+    if repeated:
+        store.update("qp_SP_DetailSyncAttempt", repeated["name"], {
+            "attempt_date": now,
+            "attempt_count": next_attempt_count(repeated),
+        })
+        return repeated["name"]
     row = {
         "parent": line_name,
-        "attempt_date": _now_str(),
+        "attempt_date": now,
+        "first_attempt_date": now,
+        "attempt_count": 1,
         "status": status,
         "error_message": error_message,
-        "response": json.dumps(response) if not isinstance(response, str) else response,
+        "response": summary,
+        "fingerprint": fingerprint,
     }
-    store.insert("qp_SP_DetailSyncAttempt", row)
+    return store.insert("qp_SP_DetailSyncAttempt", row)
 
 
 def memory_mark_line_completed(store, line_name):

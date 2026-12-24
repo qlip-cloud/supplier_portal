@@ -46,18 +46,24 @@ def log_sync_progress(message):
 
 def create_sync_log(supplier_id, tax_id, endpoint_code, payload, response, status):
     import frappe
-    import json
+    from qp_supplier_front.uses_cases.documents.sync_logs import (
+        summarize_documents_response,
+        summarize_response,
+    )
+
     log = frappe.new_doc("qp_SP_DocumentSyncLog")
     if supplier_id and frappe.db.exists("Supplier", supplier_id):
         log.supplier = supplier_id
     log.tax_id = tax_id
     log.endpoint_code = endpoint_code
     log.payload = payload
-    log.response = json.dumps(response) if not isinstance(response, str) else response
+    log.response = summarize_documents_response(response)
     log.status = "Success" if status == 200 else "Error"
 
     if status != 200:
-        log.error_message = get_response_description(response) or json.dumps(response)
+        log.error_message = (
+            get_response_description(response) or summarize_response(response)
+        )
 
     log.insert(ignore_permissions=True)
     return log.name
@@ -104,6 +110,65 @@ def _set_sync_line_fields(line, log_name, doc_data):
     return line
 
 
+_SYNC_LINE_VALUE_FIELDS = (
+    "nvfac_cont", "nvtip_docu", "nvfac_nume", "nvfac_cufe", "nvpro_nomb",
+    "nvpro_ndoc", "nvfac_fech", "nvmon_codi", "nvfac_totp", "nvfac_esta",
+    "nvfac_rfec", "nvfac_orde", "nvfac_rece", "nvfac_refe", "nvsuc_codi",
+    "nvfac_venc", "nvfac_viva", "nvpro_ufac", "nvfac_vinc", "nvfac_vicb",
+    "nvfac_ueve", "nvfac_stot", "nvfac_vicl", "nvfac_vinp", "nvfac_vibu",
+    "nvfac_vicu", "nvfac_vadv",
+)
+
+_FLOAT_SYNC_FIELDS = frozenset((
+    "nvfac_totp", "nvfac_viva", "nvfac_vinc", "nvfac_vicb", "nvfac_stot",
+    "nvfac_vicl", "nvfac_vinp", "nvfac_vibu", "nvfac_vicu", "nvfac_vadv",
+))
+
+
+def _same_sync_line_value(field, old_value, new_value):
+    if old_value == new_value:
+        return True
+    if old_value in (None, "") and new_value in (None, ""):
+        return True
+    if field in _FLOAT_SYNC_FIELDS:
+        try:
+            return abs(float(old_value or 0) - float(new_value or 0)) < 1e-6
+        except (TypeError, ValueError):
+            pass
+    if old_value is None or new_value is None:
+        return False
+    return str(old_value).strip() == str(new_value).strip()
+
+
+def _update_existing_sync_line(line, log_name, doc_data):
+    """Re-sincroniza una linea existente sin crear Version por bookkeeping.
+
+    El link `document_sync_log` cambia en cada corrida: si es lo unico que
+    cambio se actualiza con `db.set_value` (sin Version). Solo se hace
+    `save()` (auditoria Version) cuando cambio algun dato de negocio.
+    """
+    import frappe
+
+    previous_log = line.get("document_sync_log")
+    before_values = {
+        field: line.get(field) for field in _SYNC_LINE_VALUE_FIELDS
+    }
+    line = _set_sync_line_fields(line, log_name, doc_data)
+    business_changed = any(
+        not _same_sync_line_value(
+            field, before_values.get(field), line.get(field)
+        )
+        for field in _SYNC_LINE_VALUE_FIELDS
+    )
+    if business_changed:
+        line.save(ignore_permissions=True)
+    elif previous_log != log_name:
+        frappe.db.set_value(
+            "qp_SP_DocumentSyncLine", line.name, "document_sync_log", log_name
+        )
+    return line
+
+
 def create_sync_line(log_name, doc_data):
     import frappe
 
@@ -114,16 +179,14 @@ def create_sync_line(log_name, doc_data):
 
     if frappe.db.exists("qp_SP_DocumentSyncLine", sync_line_name):
         line = frappe.get_doc("qp_SP_DocumentSyncLine", sync_line_name)
-        line = _set_sync_line_fields(line, log_name, doc_data)
-        line.save(ignore_permissions=True)
+        line = _update_existing_sync_line(line, log_name, doc_data)
         _reconcile_completed_line(line, doc_data)
         return line
 
     existing = _get_existing_sync_line(nvpro_ndoc, nvfac_nume)
     if existing:
         line = frappe.get_doc("qp_SP_DocumentSyncLine", existing)
-        line = _set_sync_line_fields(line, log_name, doc_data)
-        line.save(ignore_permissions=True)
+        line = _update_existing_sync_line(line, log_name, doc_data)
         _reconcile_completed_line(line, doc_data)
         return line
 
@@ -708,24 +771,88 @@ def _record_detail_origin_entry(detail, previous_state, previous_ueve):
 
 
 def log_sync_attempt(line_name, status, error_message, response):
-    import frappe
-    import json
-    from datetime import datetime
+    """Registra un intento de detalle como child directo (sin Version).
 
-    line = frappe.get_doc("qp_SP_DocumentSyncLine", line_name)
-    attempt = line.append("sync_attempts")
-    attempt.attempt_date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    attempt.status = status
-    attempt.error_message = error_message
-    attempt.response = json.dumps(response) if not isinstance(response, str) else response
-    line.save(ignore_permissions=True)
+    La respuesta se guarda compacta (sin archivos/base64); si el intento es
+    identico a uno previo de la misma linea se actualiza fecha y contador.
+    """
+    import frappe
+    from datetime import datetime
+    from qp_supplier_front.uses_cases.documents.sync_logs import (
+        attempt_fingerprint,
+        find_repeated_attempt,
+        next_attempt_count,
+        summarize_response,
+    )
+
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    user = getattr(getattr(frappe, "session", None), "user", None) or "Administrator"
+    summary = summarize_response(response)
+    fingerprint = attempt_fingerprint(status, error_message, summary)
+    existing = frappe.db.sql(
+        """
+        SELECT name, fingerprint, attempt_count, idx
+        FROM `tabqp_SP_DetailSyncAttempt`
+        WHERE parent = %s
+        ORDER BY idx ASC
+        """,
+        (line_name,),
+        as_dict=True,
+    ) or []
+    repeated = find_repeated_attempt(existing, fingerprint)
+    if repeated:
+        frappe.db.sql(
+            """
+            UPDATE `tabqp_SP_DetailSyncAttempt`
+            SET attempt_date = %s, attempt_count = %s, modified = %s,
+                modified_by = %s
+            WHERE name = %s
+            """,
+            (now, next_attempt_count(repeated), now, user,
+             repeated["name"]),
+        )
+        return repeated["name"]
+
+    next_idx = max(
+        [int(row.get("idx") or 0) for row in existing] or [0]
+    ) + 1
+    row_name = frappe.generate_hash(length=10)
+    frappe.db.sql(
+        """
+        INSERT INTO `tabqp_SP_DetailSyncAttempt`
+        (name, parent, parentfield, parenttype, idx, attempt_date,
+         first_attempt_date, attempt_count, status, error_message, response,
+         fingerprint, creation, modified, modified_by, owner)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                %s)
+        """,
+        (
+            row_name,
+            line_name,
+            "sync_attempts",
+            "qp_SP_DocumentSyncLine",
+            next_idx,
+            now,
+            now,
+            1,
+            status,
+            error_message,
+            summary,
+            fingerprint,
+            now,
+            now,
+            user,
+            user,
+        ),
+    )
+    return row_name
 
 
 def mark_line_completed(line_name):
     import frappe
-    line = frappe.get_doc("qp_SP_DocumentSyncLine", line_name)
-    line.is_completed = 1
-    line.save(ignore_permissions=True)
+    frappe.db.set_value(
+        "qp_SP_DocumentSyncLine", line_name, "is_completed", 1
+    )
 
 
 def detail_exists(nvfac_nume, nvpro_ndoc=None):
@@ -741,7 +868,9 @@ def mark_arrived_final(line_name):
     Se conserva la linea (datos del listado) y se evita el reintento perpetuo.
     """
     import frappe
-    line = frappe.get_doc("qp_SP_DocumentSyncLine", line_name)
-    line.arrived_final = 1
-    line.is_completed = 1
-    line.save(ignore_permissions=True)
+    frappe.db.set_value(
+        "qp_SP_DocumentSyncLine", line_name, "arrived_final", 1
+    )
+    frappe.db.set_value(
+        "qp_SP_DocumentSyncLine", line_name, "is_completed", 1
+    )

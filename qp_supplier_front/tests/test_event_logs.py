@@ -89,6 +89,18 @@ class TestPlanEventLog(unittest.TestCase):
         existing = [_row("033", 500, "2026-09-01 10:00:00", {"Message": "x"})]
         self.assertEqual(plan_event_log(existing, True), "append")
 
+    def test_fallo_repetido_mismo_mensaje_actualiza(self):
+        existing = [_row("033", 500, "2026-09-01 10:00:00",
+                         {"Message": "boom"}, error_message="boom")]
+        self.assertEqual(
+            plan_event_log(existing, False, new_message="boom"), "update")
+
+    def test_fallo_distinto_mensaje_anexa(self):
+        existing = [_row("033", 500, "2026-09-01 10:00:00",
+                         {"Message": "boom"}, error_message="boom")]
+        self.assertEqual(
+            plan_event_log(existing, False, new_message="otro"), "append")
+
 
 class TestResolveSequence(unittest.TestCase):
 

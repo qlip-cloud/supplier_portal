@@ -15,6 +15,7 @@ Pruebas unitarias para services/document_sync.py:
 
 Ejecutar con: python -m unittest qp_supplier_front.tests.test_document_sync -v
 """
+import json
 import sys
 import unittest
 from unittest.mock import MagicMock, patch
@@ -31,6 +32,64 @@ def _doc_data(nvfac_nume="SETT0501159", nvpro_ndoc="900162414"):
         "Nvfac_esta": "E",
         "Nvfac_orde": "48740",
     }
+
+
+class _FakeLine(object):
+    """Linea minima con get/save para probar el bookkeeping sin ORM."""
+
+    def __init__(self, name, document_sync_log="LOG-0", **values):
+        self.name = name
+        self.document_sync_log = document_sync_log
+        self.saved = []
+        self.inserted = []
+        for field, value in values.items():
+            setattr(self, field, value)
+
+    def get(self, field, default=None):
+        return getattr(self, field, default)
+
+    def save(self, **kwargs):
+        self.saved.append(kwargs)
+
+    def insert(self, **kwargs):
+        self.inserted.append(kwargs)
+
+
+def _fake_line_from_doc_data(name, doc_data=None, **overrides):
+    doc_data = doc_data or _doc_data()
+    values = {
+        "nvfac_cont": doc_data.get("Nvfac_cont"),
+        "nvtip_docu": doc_data.get("Nvtip_docu"),
+        "nvfac_nume": doc_data.get("Nvfac_nume"),
+        "nvfac_cufe": doc_data.get("Nvfac_cufe"),
+        "nvpro_nomb": doc_data.get("Nvpro_nomb"),
+        "nvpro_ndoc": doc_data.get("Nvpro_ndoc"),
+        "nvfac_fech": doc_data.get("Nvfac_fech"),
+        "nvmon_codi": doc_data.get("Nvmon_codi"),
+        "nvfac_totp": doc_data.get("Nvfac_totp"),
+        "nvfac_esta": doc_data.get("Nvfac_esta"),
+        "nvfac_rfec": doc_data.get("Nvfac_rfec"),
+        "nvfac_orde": doc_data.get("Nvfac_orde"),
+        "nvfac_rece": doc_data.get("Nvfac_rece"),
+        "nvfac_refe": doc_data.get("Nvfac_refe"),
+        "nvsuc_codi": doc_data.get("Nvsuc_codi"),
+        "nvfac_venc": doc_data.get("Nvfac_venc"),
+        "nvfac_viva": doc_data.get("Nvfac_viva"),
+        "nvpro_ufac": doc_data.get("Nvpro_ufac"),
+        "nvfac_vinc": doc_data.get("Nvfac_vinc"),
+        "nvfac_vicb": doc_data.get("Nvfac_vicb"),
+        "nvfac_ueve": doc_data.get("Nvfac_ueve"),
+        "nvfac_stot": doc_data.get("Nvfac_stot"),
+        "nvfac_vicl": doc_data.get("Nvfac_vicl"),
+        "nvfac_vinp": doc_data.get("Nvfac_vinp"),
+        "nvfac_vibu": doc_data.get("Nvfac_vibu"),
+        "nvfac_vicu": doc_data.get("Nvfac_vicu"),
+        "nvfac_vadv": doc_data.get("Nvfac_vadv"),
+        "is_completed": 0,
+        "arrived_final": 0,
+    }
+    values.update(overrides)
+    return _FakeLine(name, **values)
 
 
 class TestBuildSyncLineName(unittest.TestCase):
@@ -68,7 +127,8 @@ class TestCreateSyncLine(unittest.TestCase):
     def test_reutiliza_linea_prefijada_existente(self):
         frappe_mock = MagicMock()
         frappe_mock.db.exists.return_value = True
-        existing = MagicMock()
+        existing = _fake_line_from_doc_data(
+            "900162414:SETT0501159", document_sync_log="LOG-OLD")
         frappe_mock.get_doc.return_value = existing
 
         self._run(frappe_mock)
@@ -76,7 +136,11 @@ class TestCreateSyncLine(unittest.TestCase):
         frappe_mock.get_doc.assert_called_once_with(
             "qp_SP_DocumentSyncLine", "900162414:SETT0501159"
         )
-        existing.save.assert_called_once_with(ignore_permissions=True)
+        self.assertEqual(existing.saved, [])
+        frappe_mock.db.set_value.assert_called_once_with(
+            "qp_SP_DocumentSyncLine", "900162414:SETT0501159",
+            "document_sync_log", "LOG-1",
+        )
         frappe_mock.new_doc.assert_not_called()
 
     def test_reutiliza_linea_legacy_mismo_proveedor(self):
@@ -87,7 +151,8 @@ class TestCreateSyncLine(unittest.TestCase):
         # encuentra por (nvpro_ndoc, nvfac_nume).
         frappe_mock.db.exists.side_effect = lambda doctype, name: name == "SETT0501159"
         frappe_mock.get_all.return_value = ["SETT0501159"]
-        existing = MagicMock()
+        existing = _fake_line_from_doc_data(
+            "SETT0501159", document_sync_log="LOG-OLD")
         frappe_mock.get_doc.return_value = existing
 
         self._run(frappe_mock)
@@ -95,8 +160,25 @@ class TestCreateSyncLine(unittest.TestCase):
         frappe_mock.get_doc.assert_called_once_with(
             "qp_SP_DocumentSyncLine", "SETT0501159"
         )
-        existing.save.assert_called_once_with(ignore_permissions=True)
+        self.assertEqual(existing.saved, [])
+        frappe_mock.db.set_value.assert_called_once_with(
+            "qp_SP_DocumentSyncLine", "SETT0501159",
+            "document_sync_log", "LOG-1",
+        )
         frappe_mock.new_doc.assert_not_called()
+
+    def test_cambio_de_negocio_si_guarda_con_version(self):
+        frappe_mock = MagicMock()
+        frappe_mock.db.exists.return_value = True
+        existing = _fake_line_from_doc_data(
+            "900162414:SETT0501159", document_sync_log="LOG-OLD",
+            nvfac_esta="V")
+        frappe_mock.get_doc.return_value = existing
+
+        self._run(frappe_mock)
+
+        self.assertEqual(existing.saved, [{"ignore_permissions": True}])
+        frappe_mock.db.set_value.assert_not_called()
 
     def test_no_reutiliza_linea_de_otro_proveedor(self):
         """Lineas de otro proveedor con el mismo nvfac_nume no se reutilizan."""
@@ -380,3 +462,120 @@ class TestManualPurchaseOrderPreservation(unittest.TestCase):
     def test_resolve_sync_state_protege_so(self):
         self.assertEqual(ds._resolve_sync_state("SO", "E", None), "SO")
         self.assertEqual(ds._resolve_sync_state("SO", "A", None), "A")
+
+
+class TestCreateSyncLogSummary(unittest.TestCase):
+
+    def test_response_se_guarda_como_resumen_sin_listado(self):
+        frappe_mock = MagicMock()
+        frappe_mock.db.exists.return_value = True
+        log_doc = MagicMock()
+        frappe_mock.new_doc.return_value = log_doc
+        response = {
+            "Result": 0,
+            "Description": "",
+            "LDocuments": [
+                {"Nvfac_nume": "FV-SECRETA-1"},
+                {"Nvfac_nume": "FV-SECRETA-2"},
+            ],
+        }
+        with patch.dict(sys.modules, {"frappe": frappe_mock}):
+            ds.create_sync_log("SUP-1", "900", "ep", "payload-corto",
+                               response, 200)
+        self.assertNotIn("FV-SECRETA", log_doc.response)
+        parsed = json.loads(log_doc.response)
+        self.assertEqual(parsed["documents"], 2)
+        self.assertEqual(log_doc.payload, "payload-corto")
+        log_doc.insert.assert_called_once_with(ignore_permissions=True)
+
+
+class TestSyncLineBookkeeping(unittest.TestCase):
+
+    def test_mark_line_completed_usa_db_set_value_sin_version(self):
+        frappe_mock = MagicMock()
+        with patch.dict(sys.modules, {"frappe": frappe_mock}):
+            ds.mark_line_completed("900162414:SETT0501159")
+        frappe_mock.db.set_value.assert_called_once_with(
+            "qp_SP_DocumentSyncLine", "900162414:SETT0501159",
+            "is_completed", 1,
+        )
+        frappe_mock.get_doc.assert_not_called()
+
+    def test_mark_arrived_final_usa_db_set_value_sin_version(self):
+        frappe_mock = MagicMock()
+        with patch.dict(sys.modules, {"frappe": frappe_mock}):
+            ds.mark_arrived_final("900162414:SETT0501159")
+        self.assertEqual(frappe_mock.db.set_value.call_count, 2)
+        frappe_mock.db.set_value.assert_any_call(
+            "qp_SP_DocumentSyncLine", "900162414:SETT0501159",
+            "arrived_final", 1,
+        )
+        frappe_mock.db.set_value.assert_any_call(
+            "qp_SP_DocumentSyncLine", "900162414:SETT0501159",
+            "is_completed", 1,
+        )
+        frappe_mock.get_doc.assert_not_called()
+
+
+class TestLogSyncAttemptChildDirecto(unittest.TestCase):
+
+    def test_inserta_child_directo_con_resumen_compacto(self):
+        frappe_mock = MagicMock()
+        frappe_mock.generate_hash.return_value = "ATT-1"
+        frappe_mock.db.sql.return_value = []
+        response = {
+            "Result": 0,
+            "Description": "",
+            "Document": {"Detalle": [{"Nvdet_cont": 1}]},
+            "lAttached": [{
+                "Nvdoc_nomb": "f.pdf", "Nvdoc_tipo": "PDF",
+                "Nvdoc_file": "JVBERi0xLjQK" + ("A" * 200000),
+            }],
+        }
+        with patch.dict(sys.modules, {"frappe": frappe_mock}):
+            ds.log_sync_attempt("900162414:SETT0501159", "Success", None,
+                                response)
+        insert_calls = [
+            call for call in frappe_mock.db.sql.call_args_list
+            if "INSERT INTO `tabqp_SP_DetailSyncAttempt`" in call[0][0]
+        ]
+        self.assertEqual(len(insert_calls), 1)
+        params = insert_calls[0][0][1]
+        self.assertIn("900162414:SETT0501159", params)
+        self.assertIn("Success", params)
+        self.assertTrue(any("detail_lines" in str(p) for p in params))
+        self.assertTrue(all("AAAA" not in str(p) for p in params))
+        self.assertTrue(any(len(str(p)) == 40 for p in params))
+        frappe_mock.get_doc.assert_not_called()
+
+    def test_intento_repetido_actualiza_contador_y_fecha(self):
+        from qp_supplier_front.uses_cases.documents.sync_logs import (
+            attempt_fingerprint,
+            summarize_response,
+        )
+        frappe_mock = MagicMock()
+        response = {"Result": 1, "Description": "No se encuentran documentos"}
+        summary = summarize_response(response)
+        fingerprint = attempt_fingerprint("Error", "No se encuentran documentos",
+                                          summary)
+        frappe_mock.db.sql.return_value = [{
+            "name": "ROW-OLD", "fingerprint": fingerprint,
+            "attempt_count": 2, "idx": 1,
+        }]
+        with patch.dict(sys.modules, {"frappe": frappe_mock}):
+            ds.log_sync_attempt("900162414:SETT0501159", "Error",
+                                "No se encuentran documentos", response)
+        sql_calls = frappe_mock.db.sql.call_args_list
+        insert_calls = [
+            call for call in sql_calls
+            if "INSERT INTO `tabqp_SP_DetailSyncAttempt`" in call[0][0]
+        ]
+        update_calls = [
+            call for call in sql_calls
+            if "UPDATE `tabqp_SP_DetailSyncAttempt`" in call[0][0]
+        ]
+        self.assertEqual(insert_calls, [])
+        self.assertEqual(len(update_calls), 1)
+        params = update_calls[0][0][1]
+        self.assertIn("ROW-OLD", params)
+        self.assertIn(3, params)
