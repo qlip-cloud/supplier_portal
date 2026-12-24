@@ -190,6 +190,46 @@ def plan_event_log(existing_rows, new_is_success, new_message=None):
     return "append"
 
 
+def build_event_log_entry(existing_rows, event_code, payload, response, status,
+                          now, error_message):
+    """Valores de la fila de event_logs a actualizar o insertar.
+
+    Comparte la regla de dedupe/contador con el flujo real de notificacion:
+    mismo resultado -> actualiza en sitio (fecha, contador, first date);
+    distinto -> nueva fila con contador 1.
+    """
+    new_is_success = event_is_success(response, status)
+    serialized = (
+        json.dumps(response) if not isinstance(response, str) else response
+    )
+    action = plan_event_log(existing_rows, new_is_success, error_message)
+    if action == "update":
+        last = existing_rows[-1]
+        count = _to_int(_row_get(last, "attempt_count")) or 1
+        return action, {
+            "status": status,
+            "response": serialized,
+            "error_message": error_message,
+            "attempt_date": now,
+            "first_attempt_date": (
+                _row_get(last, "first_attempt_date")
+                or _row_get(last, "attempt_date")
+                or now
+            ),
+            "attempt_count": count + 1,
+        }
+    return action, {
+        "event_code": event_code,
+        "payload": json.dumps(payload),
+        "response": serialized,
+        "status": status,
+        "error_message": error_message,
+        "attempt_date": now,
+        "first_attempt_date": now,
+        "attempt_count": 1,
+    }
+
+
 def filter_by_code(event_logs, event_code):
     return [
         row for row in (event_logs or [])

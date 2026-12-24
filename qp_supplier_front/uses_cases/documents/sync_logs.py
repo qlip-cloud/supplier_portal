@@ -32,6 +32,13 @@ def _truncate(text, limit=MAX_SUMMARY_LENGTH):
     return text[:keep] + TRUNCATED_SUFFIX
 
 
+def truncate_error_message(message):
+    """Acota el mensaje de error al mismo tope del resumen."""
+    if message is None:
+        return None
+    return _truncate(message)
+
+
 def _is_binary_key(key):
     lowered = str(key).lower()
     return any(marker in lowered for marker in _BINARY_KEY_MARKERS)

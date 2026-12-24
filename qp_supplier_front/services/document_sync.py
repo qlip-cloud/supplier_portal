@@ -49,6 +49,7 @@ def create_sync_log(supplier_id, tax_id, endpoint_code, payload, response, statu
     from qp_supplier_front.uses_cases.documents.sync_logs import (
         summarize_documents_response,
         summarize_response,
+        truncate_error_message,
     )
 
     log = frappe.new_doc("qp_SP_DocumentSyncLog")
@@ -61,7 +62,7 @@ def create_sync_log(supplier_id, tax_id, endpoint_code, payload, response, statu
     log.status = "Success" if status == 200 else "Error"
 
     if status != 200:
-        log.error_message = (
+        log.error_message = truncate_error_message(
             get_response_description(response) or summarize_response(response)
         )
 
@@ -794,9 +795,11 @@ def log_sync_attempt(line_name, status, error_message, response):
         find_repeated_attempt,
         next_attempt_count,
         summarize_response,
+        truncate_error_message,
     )
 
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    error_message = truncate_error_message(error_message)
     user = getattr(getattr(frappe, "session", None), "user", None) or "Administrator"
     summary = summarize_response(response)
     fingerprint = attempt_fingerprint(status, error_message, summary)

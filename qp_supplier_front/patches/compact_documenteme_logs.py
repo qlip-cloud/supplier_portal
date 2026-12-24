@@ -148,7 +148,10 @@ def _compact_sync_logs():
 def _compact_event_logs():
     if not frappe.db.table_exists(EVENT_LOG_DOCTYPE):
         return
-    if not frappe.db.has_column(EVENT_LOG_DOCTYPE, "attempt_count"):
+    if not (
+        frappe.db.has_column(EVENT_LOG_DOCTYPE, "attempt_count")
+        and frappe.db.has_column(EVENT_LOG_DOCTYPE, "first_attempt_date")
+    ):
         return
     parents = _distinct_parents(EVENT_LOG_TABLE)
     for parent_chunk in _chunks(parents, PARENT_BATCH):

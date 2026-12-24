@@ -29,6 +29,7 @@ from qp_supplier_front.uses_cases.documents.sync_logs import (
     next_attempt_count,
     summarize_documents_response,
     summarize_response,
+    truncate_error_message,
 )
 
 LINE_FIELDS = [
@@ -112,11 +113,13 @@ def memory_create_sync_log(store, supplier_id, tax_id, endpoint_code,
     }
     if status != 200:
         if isinstance(response, dict):
-            row["error_message"] = (
+            row["error_message"] = truncate_error_message(
                 response.get("Description") or summarize_response(response)
             )
         else:
-            row["error_message"] = summarize_response(response)
+            row["error_message"] = truncate_error_message(
+                summarize_response(response)
+            )
     return store.insert("qp_SP_DocumentSyncLog", row)
 
 
@@ -230,6 +233,7 @@ def memory_get_log_company_tax_id(store, log_name):
 
 
 def memory_log_sync_attempt(store, line_name, status, error_message, response):
+    error_message = truncate_error_message(error_message)
     summary = summarize_response(response)
     fingerprint = attempt_fingerprint(status, error_message, summary)
     existing = store.query(
@@ -943,11 +947,13 @@ def memory_run_credit_confirmation(store, doc_name):
 
     from qp_supplier_front.resources.documenteme import runtime
     from qp_supplier_front.uses_cases.documenteme.event_logs import (
+        build_event_log_entry,
         event_is_success,
-        plan_event_log,
+        is_already_applied,
     )
     from qp_supplier_front.uses_cases.documenteme.event_notifier import (
         DOCUMENTEME_EVENT_STATES,
+        _get_error_message,
         _is_error,
     )
 
@@ -990,28 +996,25 @@ def memory_run_credit_confirmation(store, doc_name):
         }
         response, status = event_http_fn(payload, url, headers, method)
         now = _now_str()
-        serialized = (
-            json.dumps(response) if not isinstance(response, str) else response
-        )
         existing = store.query(
             "qp_SP_EventLog",
             filters={"parent": doc_name, "event_code": event_code},
         )
-        if plan_event_log(existing, event_is_success(response, status)) == "update":
-            store.update("qp_SP_EventLog", existing[-1]["name"], {
-                "status": status,
-                "response": serialized,
-                "attempt_date": now,
-            })
+        new_is_success = event_is_success(response, status)
+        already_applied = is_already_applied(response)
+        error_message = (
+            "" if (new_is_success and not already_applied)
+            else _get_error_message(response)
+        )
+        action, values = build_event_log_entry(
+            existing, event_code, payload, response, status, now,
+            error_message,
+        )
+        if action == "update":
+            store.update("qp_SP_EventLog", existing[-1]["name"], values)
         else:
-            store.insert("qp_SP_EventLog", {
-                "parent": doc_name,
-                "event_code": event_code,
-                "payload": json.dumps(payload),
-                "response": serialized,
-                "status": status,
-                "attempt_date": now,
-            })
+            values["parent"] = doc_name
+            store.insert("qp_SP_EventLog", values)
         if _is_error(response, status):
             store.insert("qp_SP_Alert", {
                 "parent": doc_name,
