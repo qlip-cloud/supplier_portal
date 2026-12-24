@@ -180,6 +180,27 @@ class TestCreateSyncLine(unittest.TestCase):
         self.assertEqual(existing.saved, [{"ignore_permissions": True}])
         frappe_mock.db.set_value.assert_not_called()
 
+    def test_datetime_y_float_equivalentes_no_crean_version(self):
+        frappe_mock = MagicMock()
+        frappe_mock.db.exists.return_value = True
+        doc_data = _doc_data()
+        doc_data["Nvfac_fech"] = "2026-08-25T10:00:00"
+        doc_data["Nvfac_totp"] = 1000
+        existing = _fake_line_from_doc_data(
+            "900162414:SETT0501159", doc_data=doc_data,
+            document_sync_log="LOG-OLD",
+            nvfac_fech="2026-08-25 10:00:00.000000",
+            nvfac_totp="1000.0")
+        frappe_mock.get_doc.return_value = existing
+
+        self._run(frappe_mock, doc_data=doc_data)
+
+        self.assertEqual(existing.saved, [])
+        frappe_mock.db.set_value.assert_called_once_with(
+            "qp_SP_DocumentSyncLine", "900162414:SETT0501159",
+            "document_sync_log", "LOG-1",
+        )
+
     def test_no_reutiliza_linea_de_otro_proveedor(self):
         """Lineas de otro proveedor con el mismo nvfac_nume no se reutilizan."""
         frappe_mock = MagicMock()

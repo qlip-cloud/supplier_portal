@@ -104,6 +104,13 @@ class TestSummarizeDocumentsResponse(unittest.TestCase):
         summary = summarize_documents_response("z" * 9000)
         self.assertLessEqual(len(summary), MAX_SUMMARY_LENGTH)
 
+    def test_resumen_listado_es_idempotente(self):
+        original = {"Result": 0, "LDocuments": [{"Nvfac_nume": "F1"}]}
+        once = summarize_documents_response(original)
+        twice = summarize_documents_response(once)
+        self.assertEqual(once, twice)
+        self.assertIn('"documents": 1', twice)
+
 
 class TestFindRepeatedAttempt(unittest.TestCase):
 
@@ -130,3 +137,90 @@ class TestFindRepeatedAttempt(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPlanAttemptCompaction(unittest.TestCase):
+
+    def test_compacta_respuesta_y_deduplica_por_firma(self):
+        from qp_supplier_front.uses_cases.documents.sync_logs import (
+            plan_attempt_compaction,
+        )
+        rows = [
+            {"name": "A1", "idx": 1, "status": "Error",
+             "error_message": "No se encuentran", "response": "No se encuentran",
+             "attempt_date": "2026-11-24 10:00:00",
+             "creation": "2026-11-24 10:00:00"},
+            {"name": "A2", "idx": 2, "status": "Error",
+             "error_message": "No se encuentran", "response": "No se encuentran",
+             "attempt_date": "2026-11-25 10:00:00",
+             "creation": "2026-11-25 10:00:00"},
+            {"name": "A3", "idx": 3, "status": "Success", "error_message": None,
+             "response": {"Result": 0, "Document": {"Detalle": []},
+                          "lAttached": [{"Nvdoc_nomb": "f.pdf",
+                                         "Nvdoc_file": "A" * 5000}]},
+             "attempt_date": "2026-11-26 10:00:00",
+             "creation": "2026-11-26 10:00:00"},
+        ]
+        updates, deletes = plan_attempt_compaction(rows)
+        self.assertEqual(deletes, ["A2"])
+        by_name = {u["name"]: u for u in updates}
+        self.assertEqual(set(by_name), {"A1", "A3"})
+        self.assertEqual(by_name["A1"]["attempt_count"], 2)
+        self.assertEqual(by_name["A1"]["attempt_date"], "2026-11-25 10:00:00")
+        self.assertEqual(by_name["A1"]["first_attempt_date"],
+                         "2026-11-24 10:00:00")
+        self.assertTrue(by_name["A1"]["changed"])
+        self.assertTrue(by_name["A3"]["changed"])
+        self.assertNotIn("AAAA", by_name["A3"]["response"])
+        self.assertTrue(by_name["A3"]["fingerprint"])
+
+    def test_fila_ya_compacta_no_cambia(self):
+        from qp_supplier_front.uses_cases.documents.sync_logs import (
+            plan_attempt_compaction,
+        )
+        summary = '{"Result": 0, "messages": ""}'
+        fp = attempt_fingerprint("Success", None, summarize_response({"Result": 0}))
+        # Se usa el resumen real que produce summarize_response
+        real_summary = summarize_response({"Result": 0})
+        rows = [{
+            "name": "A1", "idx": 1, "status": "Success",
+            "error_message": None, "response": real_summary,
+            "fingerprint": attempt_fingerprint("Success", None, real_summary),
+            "first_attempt_date": "2026-11-24 10:00:00",
+            "attempt_date": "2026-11-24 10:00:00", "attempt_count": 1,
+            "creation": "2026-11-24 10:00:00",
+        }]
+        updates, deletes = plan_attempt_compaction(rows)
+        self.assertEqual(deletes, [])
+        self.assertFalse(updates[0]["changed"])
+
+
+class TestPlanEventCompaction(unittest.TestCase):
+
+    def test_fallos_identicos_colapsan_con_contador(self):
+        from qp_supplier_front.uses_cases.documents.sync_logs import (
+            plan_event_compaction,
+        )
+        response = '{"Result": 1, "Description": "boom"}'
+        rows = [
+            {"name": "E1", "idx": 1, "event_code": "033", "status": 500,
+             "error_message": "boom", "response": response,
+             "attempt_date": "2026-09-01 10:00:00",
+             "creation": "2026-09-01 10:00:00"},
+            {"name": "E2", "idx": 2, "event_code": "033", "status": 500,
+             "error_message": "boom", "response": response,
+             "attempt_date": "2026-09-01 10:05:00",
+             "creation": "2026-09-01 10:05:00"},
+            {"name": "E3", "idx": 3, "event_code": "033", "status": 500,
+             "error_message": "otro", "response": '{"Message": "otro"}',
+             "attempt_date": "2026-09-01 10:10:00",
+             "creation": "2026-09-01 10:10:00"},
+        ]
+        updates, deletes = plan_event_compaction(rows)
+        self.assertEqual(deletes, ["E2"])
+        by_name = {u["name"]: u for u in updates}
+        self.assertEqual(set(by_name), {"E1", "E3"})
+        self.assertEqual(by_name["E1"]["attempt_count"], 2)
+        self.assertEqual(by_name["E1"]["attempt_date"], "2026-09-01 10:05:00")
+        self.assertEqual(by_name["E1"]["first_attempt_date"],
+                         "2026-09-01 10:00:00")

@@ -124,6 +124,15 @@ _FLOAT_SYNC_FIELDS = frozenset((
     "nvfac_vicl", "nvfac_vinp", "nvfac_vibu", "nvfac_vicu", "nvfac_vadv",
 ))
 
+_DATETIME_SYNC_FIELDS = frozenset((
+    "nvfac_fech", "nvfac_rfec", "nvfac_venc", "nvpro_ufac",
+))
+
+
+def _normalize_sync_datetime(value):
+    text = str(value).strip().replace("T", " ")
+    return text[:19] if len(text) >= 19 else text
+
 
 def _same_sync_line_value(field, old_value, new_value):
     if old_value == new_value:
@@ -135,6 +144,8 @@ def _same_sync_line_value(field, old_value, new_value):
             return abs(float(old_value or 0) - float(new_value or 0)) < 1e-6
         except (TypeError, ValueError):
             pass
+    if field in _DATETIME_SYNC_FIELDS:
+        return _normalize_sync_datetime(old_value) == _normalize_sync_datetime(new_value)
     if old_value is None or new_value is None:
         return False
     return str(old_value).strip() == str(new_value).strip()
