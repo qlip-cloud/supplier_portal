@@ -1,4 +1,9 @@
+from qp_supplier_front.services.documenteme_access import (
+    ROLE_CIERRE_DOCUMENTEME,
+)
+
 ROLE_PRIORITY = [
+    ROLE_CIERRE_DOCUMENTEME,
     "Administrador Sede Documenteme",
     "Administrador Compras Documenteme",
     "Administrador Documenteme",

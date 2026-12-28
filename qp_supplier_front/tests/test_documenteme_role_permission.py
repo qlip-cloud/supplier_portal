@@ -161,6 +161,29 @@ class TestReceiptSelectionRealPredicate(unittest.TestCase):
         self.assertEqual(self._run([COMPRAS], "apply"), 403)
 
 
+class TestRolCierreExterno(unittest.TestCase):
+
+    def test_rol_cierre_es_rol_documenteme_y_respeta_prioridad(self):
+        from qp_supplier_front.services.role_resolver import get_active_role
+        from qp_supplier_front.services.documenteme_access import (
+            ROLE_CIERRE_DOCUMENTEME,
+        )
+
+        self.assertEqual(
+            get_active_role([ROLE_CIERRE_DOCUMENTEME]),
+            ROLE_CIERRE_DOCUMENTEME,
+        )
+        self.assertEqual(
+            get_active_role([ROLE_CIERRE_DOCUMENTEME, SEDE]), SEDE)
+        self.assertEqual(
+            get_active_role([ROLE_CIERRE_DOCUMENTEME, ADMIN]), ADMIN)
+        self.assertEqual(
+            get_active_role(
+                [ROLE_CIERRE_DOCUMENTEME, SEDE, COMPRAS]),
+            COMPRAS,
+        )
+
+
 class TestSinRegresiones(unittest.TestCase):
 
     def test_ninguna_combinacion_que_pasaba_ahora_falla(self):

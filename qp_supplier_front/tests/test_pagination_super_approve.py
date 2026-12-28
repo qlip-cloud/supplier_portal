@@ -64,6 +64,18 @@ class TestRenderPaginationSuperApprove(unittest.TestCase):
         captured = self._render(roles=["Administrador Compras Documenteme"])
         self.assertFalse(captured.get("can_assign_bc"))
 
+    def test_can_external_close_con_rol_cierre(self):
+        captured = self._render(
+            roles=["Cierre Externo Documenteme",
+                   "Administrador Sede Documenteme"])
+        self.assertTrue(captured.get("can_external_close"))
+        self.assertFalse(captured.get("can_revert_rejection"))
+        self.assertFalse(captured.get("can_revert_creation"))
+
+    def test_can_external_close_sin_rol_cierre(self):
+        captured = self._render(roles=["Administrador Sede Documenteme"])
+        self.assertFalse(captured.get("can_external_close"))
+
     def test_pasa_clausula_de_ordenamiento_validada(self):
         captured = self._render(sort_field="nvpro_ndoc", sort_dir="asc")
         kwargs = captured["get_paginated_call"].kwargs
