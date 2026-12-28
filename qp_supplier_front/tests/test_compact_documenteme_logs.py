@@ -2,12 +2,13 @@
 """
 test_compact_documenteme_logs.py
 ================================
-Prueba de orquestacion del patch `compact_documenteme_logs` con un frappe
-falso en memoria: compacta attempts/sync logs/event logs, borra Version y es
-idempotente. Sin base de datos real.
+Prueba de la limpieza por etapas `compact_documenteme_logs` con un frappe
+falso en memoria: compacta attempts/sync logs/event logs, borra Version por
+PK en tandas, respeta etapas y es idempotente. Sin base de datos real.
 
 Ejecutar con: python -m pytest qp_supplier_front/tests/test_compact_documenteme_logs.py -q
 """
+import os
 import sys
 import unittest
 from unittest.mock import MagicMock, patch
@@ -37,6 +38,7 @@ class _FakeFrappe(object):
     def __init__(self, tables):
         self.db = _FakeDB(tables)
         self.db.sql = self.sql
+        self.version_delete_batches = []
 
     def sql(self, query, params=None, as_dict=False, as_list=False):
         q = " ".join(query.split())
@@ -94,22 +96,16 @@ class _FakeFrappe(object):
         if q.startswith("DELETE FROM `tabqp_SP_EventLog`"):
             self._delete("tabqp_SP_EventLog", params[0])
             return ()
-        if q.startswith("SELECT COUNT(*) FROM `tabVersion`"):
+        if q.startswith("SELECT name FROM `tabVersion`"):
             wanted = set(params[0])
-            return [[len([r for r in db.tables["tabVersion"]
-                          if r.get("ref_doctype") in wanted])]]
-        if q.startswith("DELETE FROM `tabVersion`"):
+            limit = int(params[1])
+            rows = [r["name"] for r in db.tables["tabVersion"]
+                    if r.get("ref_doctype") in wanted]
+            return [[name] for name in rows[:limit]]
+        if q.startswith("DELETE FROM `tabVersion` WHERE name IN"):
             wanted = set(params[0])
-            limit = int(q.split("LIMIT ")[1])
-            table = db.tables["tabVersion"]
-            deleted = 0
-            kept = []
-            for row in table:
-                if row.get("ref_doctype") in wanted and deleted < limit:
-                    deleted += 1
-                    continue
-                kept.append(row)
-            db.tables["tabVersion"] = kept
+            self.version_delete_batches.append(len(wanted))
+            self._delete("tabVersion", wanted)
             return ()
         raise AssertionError("SQL no soportado en fake: " + q)
 
@@ -167,7 +163,7 @@ def _tables():
     }
 
 
-class TestCompactDocumentemeLogsPatch(unittest.TestCase):
+class TestCompactDocumentemeLogsStages(unittest.TestCase):
 
     def _run(self, tables):
         fake = _FakeFrappe(tables)
@@ -214,6 +210,33 @@ class TestCompactDocumentemeLogsPatch(unittest.TestCase):
             snapshot["tabqp_SP_DocumentSyncLog"])
         self.assertEqual(
             tables["tabqp_SP_EventLog"], snapshot["tabqp_SP_EventLog"])
+
+    def test_version_borra_por_pk_en_tandas(self):
+        tables = _tables()
+        fake = _FakeFrappe(tables)
+        with patch.object(patchmod, "frappe", fake):
+            result = patchmod.run(steps="versions", version_batch_size=2)
+        self.assertEqual(result["versions"], 3)
+        self.assertEqual(fake.version_delete_batches, [2, 1])
+        self.assertEqual([r["name"] for r in tables["tabVersion"]], ["V4"])
+
+    def test_run_por_etapas_solo_ejecuta_la_pedida(self):
+        tables = _tables()
+        fake = _FakeFrappe(tables)
+        with patch.object(patchmod, "frappe", fake):
+            result = patchmod.run(steps="versions", version_batch_size=2)
+        self.assertEqual(set(result), {"versions"})
+        self.assertEqual(len(tables["tabqp_SP_DetailSyncAttempt"]), 3)
+        self.assertEqual(len(tables["tabqp_SP_EventLog"]), 2)
+
+    def test_step_desconocido_falla(self):
+        with self.assertRaises(ValueError):
+            patchmod.run(steps="nope")
+
+    def test_no_esta_registrado_en_patches_txt(self):
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        content = open(os.path.join(here, "patches.txt")).read()
+        self.assertNotIn("compact_documenteme_logs", content)
 
 
 if __name__ == "__main__":

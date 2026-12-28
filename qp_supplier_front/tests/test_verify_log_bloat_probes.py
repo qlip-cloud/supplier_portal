@@ -445,21 +445,16 @@ class _FakePatchFrappe(object):
             db.deletes += 1
             self._delete("tabqp_SP_EventLog", params[0])
             return ()
-        if q.startswith("SELECT COUNT(*) FROM `tabVersion`"):
+        if q.startswith("SELECT name FROM `tabVersion`"):
             wanted = set(params[0])
-            return [[len([r for r in db.tables.get("tabVersion", [])
-                          if r.get("ref_doctype") in wanted])]]
-        if q.startswith("DELETE FROM `tabVersion`"):
+            limit = int(params[1])
+            rows = [r["name"] for r in db.tables.get("tabVersion", [])
+                    if r.get("ref_doctype") in wanted]
+            return [[name] for name in rows[:limit]]
+        if q.startswith("DELETE FROM `tabVersion` WHERE name IN"):
             wanted = set(params[0])
-            limit = int(q.split("LIMIT ")[1])
             db.deletes += 1
-            kept, deleted = [], 0
-            for row in db.tables.get("tabVersion", []):
-                if row.get("ref_doctype") in wanted and deleted < limit:
-                    deleted += 1
-                    continue
-                kept.append(row)
-            db.tables["tabVersion"] = kept
+            self._delete("tabVersion", wanted)
             return ()
         raise AssertionError("SQL no soportado: " + q)
 
