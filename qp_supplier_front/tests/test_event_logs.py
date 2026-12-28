@@ -23,11 +23,14 @@ from qp_supplier_front.uses_cases.documenteme.event_logs import (
 )
 
 
-def _row(event_code, status, attempt_date, response=None, error_message=""):
+def _row(event_code, status, attempt_date, response=None, error_message="",
+         attempt_count=1, first_attempt_date=""):
     return {
         "event_code": event_code,
         "status": status,
         "attempt_date": attempt_date,
+        "first_attempt_date": first_attempt_date,
+        "attempt_count": attempt_count,
         "response": response,
         "error_message": error_message,
     }
@@ -152,6 +155,15 @@ class TestNotificationSummary(unittest.TestCase):
         summary = notification_summary(logs, APPROVAL_SEQUENCE, "PA")
         self.assertEqual([item["event_code"] for item in summary], ["030"])
 
+    def test_incluye_contador_y_fecha_inicial(self):
+        logs = [_row("033", 500, "2026-09-01 10:05:00", {"Message": "boom"},
+                     error_message="boom", attempt_count=3,
+                     first_attempt_date="2026-09-01 10:00:00")]
+        summary = notification_summary(logs, APPROVAL_SEQUENCE, "PA")
+        self.assertEqual(summary[0]["attempt_count"], 3)
+        self.assertEqual(summary[0]["first_attempt_date"],
+                         "2026-09-01 10:00:00")
+
 
 class TestNotificationTimeline(unittest.TestCase):
 
@@ -186,6 +198,15 @@ class TestNotificationTimeline(unittest.TestCase):
         self.assertEqual(timeline[0]["status"], "fail")
         self.assertEqual(timeline[1]["status"], "en_proceso")
 
+    def test_incluye_contador_y_fecha_inicial(self):
+        logs = [_row("033", 500, "2026-09-01 10:05:00", {"Message": "boom"},
+                     error_message="boom", attempt_count=2,
+                     first_attempt_date="2026-09-01 10:00:00")]
+        timeline = notification_timeline(logs, APPROVAL_SEQUENCE, "PA")
+        self.assertEqual(timeline[0]["attempt_count"], 2)
+        self.assertEqual(timeline[0]["first_attempt_date"],
+                         "2026-09-01 10:00:00")
+
 
 class TestBuildNotificationTooltip(unittest.TestCase):
 
@@ -204,6 +225,14 @@ class TestBuildNotificationTooltip(unittest.TestCase):
 
     def test_sin_resumen_none(self):
         self.assertIsNone(build_notification_tooltip([]))
+
+    def test_muestra_intentos_cuando_es_repetido(self):
+        summary = [
+            {"event_code": "030", "status": "en_proceso",
+             "date": "2026-09-01 10:05:00", "attempt_count": 3},
+        ]
+        tooltip = build_notification_tooltip(summary)
+        self.assertIn("030 En proceso (3 intentos)", tooltip)
 
 
 if __name__ == "__main__":

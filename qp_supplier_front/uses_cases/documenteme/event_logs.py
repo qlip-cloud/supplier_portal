@@ -285,6 +285,8 @@ def notification_summary(event_logs, sequence, doc_state=None):
             "event_code": code,
             "status": STATUS_OK if row_is_success(latest) else STATUS_IN_PROGRESS,
             "date": _row_get(latest, "attempt_date") or "",
+            "first_attempt_date": _row_get(latest, "first_attempt_date") or "",
+            "attempt_count": _to_int(_row_get(latest, "attempt_count")) or 1,
         })
     return summary
 
@@ -319,6 +321,8 @@ def notification_timeline(event_logs, sequence, doc_state=None):
             "event_code": _row_get(row, "event_code") or "",
             "status": status,
             "date": _row_get(row, "attempt_date") or "",
+            "first_attempt_date": _row_get(row, "first_attempt_date") or "",
+            "attempt_count": _to_int(_row_get(row, "attempt_count")) or 1,
             "error_message": _row_get(row, "error_message") or "",
         })
     return out
@@ -335,6 +339,10 @@ def build_notification_tooltip(summary):
     for item in summary:
         label = STATUS_LABELS.get(item.get("status"), item.get("status") or "")
         date = str(item.get("date") or "")[:16]
-        lines.append("{0} {1} - {2}".format(
-            item.get("event_code") or "", label, date))
+        count = _to_int(item.get("attempt_count")) or 1
+        count_text = (
+            " ({0} intentos)".format(count) if count > 1 else ""
+        )
+        lines.append("{0} {1}{2} - {3}".format(
+            item.get("event_code") or "", label, count_text, date))
     return "\n".join(lines)

@@ -226,6 +226,8 @@ class TestSimNotificationsApprovalUpsert(unittest.TestCase):
         self.assertEqual(message["status"], 200)
         summary = message["data"]["summary"]
         self.assertEqual([s["status"] for s in summary], ["ok", "ok", "ok"])
+        by_code_summary = {s["event_code"]: s for s in summary}
+        self.assertEqual(by_code_summary["030"]["attempt_count"], 2)
         self.assertEqual(message["data"]["alerts"], [])
 
 

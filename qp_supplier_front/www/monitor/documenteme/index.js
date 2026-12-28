@@ -1230,10 +1230,14 @@ $(document).ready(function () {
         var html = "";
         items.forEach(function (item) {
             var meta = notifMeta(item.status);
+            var attempts = parseInt(item.attempt_count, 10) || 1;
+            var attemptsHtml = attempts > 1
+                ? " <span style=\"font-size:11px;opacity:.85\">&middot; " + escapeHtml(String(attempts)) + " intentos</span>"
+                : "";
             html += "<span style=\"display:inline-flex;align-items:center;gap:4px;border:1px solid " + meta.color + ";color:" + meta.color + ";border-radius:4px;padding:2px 8px;font-size:12px;margin:0 6px 6px 0\">" +
                 "<span class=\"material-symbols-outlined\" style=\"font-size:14px\">" + meta.icon + "</span>" +
                 "<strong>" + escapeHtml(item.event_code) + "</strong> " +
-                escapeHtml(meta.label) +
+                escapeHtml(meta.label) + attemptsHtml +
                 " <span style=\"font-size:11px;opacity:.85\">" + formatTimelineDate(item.date) + "</span>" +
                 "</span>";
         });
@@ -1247,6 +1251,13 @@ $(document).ready(function () {
 
         (events || []).forEach(function (ev) {
             var meta = notifMeta(ev.status);
+            var attempts = parseInt(ev.attempt_count, 10) || 1;
+            var attemptsText = attempts > 1
+                ? " &middot; " + escapeHtml(String(attempts)) + " intentos"
+                : "";
+            var firstDate = (ev.first_attempt_date && ev.first_attempt_date !== ev.date)
+                ? " (desde " + formatTimelineDate(ev.first_attempt_date) + ")"
+                : "";
             items.push({
                 date: ev.date || "",
                 html: "<div class=\"notification-entry\">" +
@@ -1255,7 +1266,7 @@ $(document).ready(function () {
                     "</span>" +
                     "<div style=\"font-size:13px\">" +
                     "<div style=\"color:#333;font-weight:bold;font-size:12px;margin-bottom:2px\">Evento " + escapeHtml(ev.event_code) + " &mdash; <span style=\"color:" + meta.color + "\">" + escapeHtml(meta.label) + "</span></div>" +
-                    "<div style=\"color:#8a9099;font-size:11px\">" + formatTimelineDate(ev.date) + "</div>" +
+                    "<div style=\"color:#8a9099;font-size:11px\">" + formatTimelineDate(ev.date) + attemptsText + firstDate + "</div>" +
                     (ev.error_message
                         ? "<div style=\"color:" + meta.color + ";font-size:11px;word-break:break-word\">" + escapeHtml(ev.error_message) + "</div>"
                         : "") +
