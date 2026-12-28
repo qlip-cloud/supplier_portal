@@ -51,12 +51,15 @@ def _make_frappe(event_logs=None, alerts=None, timeline_entries=None, doc_state=
     return frappe, utils
 
 
-def _event(event_code, status, attempt_date, response=None):
+def _event(event_code, status, attempt_date, response=None,
+           attempt_count=1, first_attempt_date=""):
     import json
     return {
         "event_code": event_code,
         "status": status,
         "attempt_date": attempt_date,
+        "first_attempt_date": first_attempt_date,
+        "attempt_count": attempt_count,
         "response": json.dumps(response if response is not None else {"Result": 0}),
         "error_message": "",
     }
@@ -103,7 +106,8 @@ class TestGetNotificationsReal(unittest.TestCase):
                 _event("030", 200, "2026-09-01 10:00:00"),
                 _event("032", 200, "2026-09-01 10:01:00"),
                 _event("033", 500, "2026-09-01 10:05:00",
-                       response={"Message": "boom"}),
+                       response={"Message": "boom"}, attempt_count=2,
+                       first_attempt_date="2026-09-01 10:02:00"),
             ],
             alerts=[_alert("No se ha podido notificar", "ErrorUrgente")],
             entries=[_entry("estado", "PA")],
@@ -114,9 +118,13 @@ class TestGetNotificationsReal(unittest.TestCase):
         summary = data["summary"]
         self.assertEqual(
             [item["status"] for item in summary], ["ok", "ok", "en_proceso"])
+        self.assertEqual(summary[-1]["attempt_count"], 2)
+        self.assertEqual(summary[-1]["first_attempt_date"], "2026-09-01 10:02:00")
         timeline = data["events"]
         self.assertEqual([item["status"] for item in timeline],
                          ["en_proceso", "ok", "ok"])
+        self.assertEqual(timeline[0]["attempt_count"], 2)
+        self.assertEqual(timeline[0]["first_attempt_date"], "2026-09-01 10:02:00")
         self.assertEqual(len(data["alerts"]), 1)
         self.assertEqual(data["alerts"][0]["alert_type"], "ErrorUrgente")
         self.assertEqual(len(data["state_entries"]), 1)

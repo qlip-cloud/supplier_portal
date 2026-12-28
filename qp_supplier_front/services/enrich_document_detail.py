@@ -316,7 +316,7 @@ def _enrich_notification(document, data=None):
         "qp_SP_EventLog",
         filters={"parent": document.get("name")},
         fields=["event_code", "status", "response", "attempt_date",
-                "error_message"],
+                "first_attempt_date", "attempt_count", "error_message"],
     )
 
     doc_state = document.get("nvfac_esta")

@@ -566,3 +566,26 @@ class TestAppendLogAlreadyApplied(unittest.TestCase):
 # ============================================================================
 def _make_commit():
     pass
+
+class TestAppendLogDedupeReintentos(unittest.TestCase):
+
+    def test_fallo_repetido_actualiza_contador_y_fechas(self):
+        doc = _make_doc()
+        response = {"Result": 1, "Description": "Error simulado"}
+        _append_log(doc, "033", {"Nveve_dian": "033"}, response, 500,
+                    lambda: "2026-09-01 10:00:00")
+        _append_log(doc, "033", {"Nveve_dian": "033"}, response, 500,
+                    lambda: "2026-09-01 10:05:00")
+        self.assertEqual(len(doc.event_logs), 1)
+        row = doc.event_logs[0]
+        self.assertEqual(row.attempt_count, 2)
+        self.assertEqual(row.first_attempt_date, "2026-09-01 10:00:00")
+        self.assertEqual(row.attempt_date, "2026-09-01 10:05:00")
+
+    def test_fallo_distinto_anexa_fila_nueva(self):
+        doc = _make_doc()
+        _append_log(doc, "033", {"Nveve_dian": "033"},
+                    {"Result": 1, "Description": "error A"}, 500, _now_fn)
+        _append_log(doc, "033", {"Nveve_dian": "033"},
+                    {"Result": 1, "Description": "error B"}, 500, _now_fn)
+        self.assertEqual(len(doc.event_logs), 2)

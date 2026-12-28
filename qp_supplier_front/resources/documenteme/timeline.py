@@ -399,7 +399,7 @@ def get_notifications(doc_name):
             DOCUMENT_EVENT_LOG,
             filters={"parent": doc_name},
             fields=["event_code", "status", "response", "attempt_date",
-                    "error_message"],
+                    "first_attempt_date", "attempt_count", "error_message"],
             order_by="attempt_date asc",
         )
         alerts = _read(

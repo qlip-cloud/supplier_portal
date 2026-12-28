@@ -160,19 +160,74 @@ def event_is_success(response, status):
     return row_is_success({"response": response, "status": status})
 
 
-def plan_event_log(existing_rows, new_is_success):
+def _error_text(row):
+    return str(_row_get(row, "error_message") or "").strip()
+
+
+def plan_event_log(existing_rows, new_is_success, new_message=None):
     """Decide si actualizar la ultima fila del codigo o anexar una nueva.
 
     existing_rows: filas del MISMO event_code, ordenadas de la mas antigua a
     la mas reciente.
 
-    Retorna "update" (re-envio exitoso sobre una fila ya exitosa) o "append".
+    Retorna "update" cuando el intento repite el resultado de la ultima fila
+    (reenvio exitoso sobre exito, o fallo con el mismo mensaje) para actualizar
+    fecha y contador en sitio; en cualquier otro caso "append".
     """
     if not existing_rows:
         return "append"
-    if new_is_success and row_is_success(existing_rows[-1]):
+    last = existing_rows[-1]
+    last_is_success = row_is_success(last)
+    if new_is_success and last_is_success:
+        return "update"
+    if (
+        not new_is_success
+        and not last_is_success
+        and new_message is not None
+        and str(new_message).strip() == _error_text(last)
+    ):
         return "update"
     return "append"
+
+
+def build_event_log_entry(existing_rows, event_code, payload, response, status,
+                          now, error_message):
+    """Valores de la fila de event_logs a actualizar o insertar.
+
+    Comparte la regla de dedupe/contador con el flujo real de notificacion:
+    mismo resultado -> actualiza en sitio (fecha, contador, first date);
+    distinto -> nueva fila con contador 1.
+    """
+    new_is_success = event_is_success(response, status)
+    serialized = (
+        json.dumps(response) if not isinstance(response, str) else response
+    )
+    action = plan_event_log(existing_rows, new_is_success, error_message)
+    if action == "update":
+        last = existing_rows[-1]
+        count = _to_int(_row_get(last, "attempt_count")) or 1
+        return action, {
+            "status": status,
+            "response": serialized,
+            "error_message": error_message,
+            "attempt_date": now,
+            "first_attempt_date": (
+                _row_get(last, "first_attempt_date")
+                or _row_get(last, "attempt_date")
+                or now
+            ),
+            "attempt_count": count + 1,
+        }
+    return action, {
+        "event_code": event_code,
+        "payload": json.dumps(payload),
+        "response": serialized,
+        "status": status,
+        "error_message": error_message,
+        "attempt_date": now,
+        "first_attempt_date": now,
+        "attempt_count": 1,
+    }
 
 
 def filter_by_code(event_logs, event_code):
@@ -230,6 +285,8 @@ def notification_summary(event_logs, sequence, doc_state=None):
             "event_code": code,
             "status": STATUS_OK if row_is_success(latest) else STATUS_IN_PROGRESS,
             "date": _row_get(latest, "attempt_date") or "",
+            "first_attempt_date": _row_get(latest, "first_attempt_date") or "",
+            "attempt_count": _to_int(_row_get(latest, "attempt_count")) or 1,
         })
     return summary
 
@@ -264,6 +321,8 @@ def notification_timeline(event_logs, sequence, doc_state=None):
             "event_code": _row_get(row, "event_code") or "",
             "status": status,
             "date": _row_get(row, "attempt_date") or "",
+            "first_attempt_date": _row_get(row, "first_attempt_date") or "",
+            "attempt_count": _to_int(_row_get(row, "attempt_count")) or 1,
             "error_message": _row_get(row, "error_message") or "",
         })
     return out
@@ -280,6 +339,10 @@ def build_notification_tooltip(summary):
     for item in summary:
         label = STATUS_LABELS.get(item.get("status"), item.get("status") or "")
         date = str(item.get("date") or "")[:16]
-        lines.append("{0} {1} - {2}".format(
-            item.get("event_code") or "", label, date))
+        count = _to_int(item.get("attempt_count")) or 1
+        count_text = (
+            " ({0} intentos)".format(count) if count > 1 else ""
+        )
+        lines.append("{0} {1}{2} - {3}".format(
+            item.get("event_code") or "", label, count_text, date))
     return "\n".join(lines)

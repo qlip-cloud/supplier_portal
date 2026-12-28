@@ -90,13 +90,17 @@ def _append_log(doc, event_code, payload, response, status, now_fn):
     serialized = (
         json.dumps(response) if not isinstance(response, str) else response
     )
+    now = now_fn()
 
-    if plan_event_log(existing, new_is_success) == "update":
+    if plan_event_log(existing, new_is_success, error_message) == "update":
         last = existing[-1]
         last.status = status
         last.response = serialized
         last.error_message = error_message
-        last.attempt_date = now_fn()
+        if not getattr(last, "first_attempt_date", None):
+            last.first_attempt_date = getattr(last, "attempt_date", None) or now
+        last.attempt_date = now
+        last.attempt_count = (getattr(last, "attempt_count", None) or 1) + 1
         return last
 
     log_row = doc.append("event_logs")
@@ -105,7 +109,9 @@ def _append_log(doc, event_code, payload, response, status, now_fn):
     log_row.response = serialized
     log_row.status = status
     log_row.error_message = error_message
-    log_row.attempt_date = now_fn()
+    log_row.attempt_date = now
+    log_row.first_attempt_date = now
+    log_row.attempt_count = 1
     return log_row
 
 

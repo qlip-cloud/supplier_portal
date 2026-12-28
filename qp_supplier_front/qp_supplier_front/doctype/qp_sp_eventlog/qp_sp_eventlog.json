@@ -10,7 +10,9 @@
   "response",
   "status",
   "error_message",
-  "attempt_date"
+  "attempt_date",
+  "first_attempt_date",
+  "attempt_count"
  ],
  "fields": [
   {
@@ -45,12 +47,24 @@
    "fieldtype": "Datetime",
    "in_list_view": 1,
    "label": "Attempt Date"
+  },
+  {
+   "fieldname": "first_attempt_date",
+   "fieldtype": "Datetime",
+   "label": "First Attempt Date"
+  },
+  {
+   "default": "1",
+   "fieldname": "attempt_count",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Attempt Count"
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-07-08 10:00:00",
+ "modified": "2026-12-24 10:30:00.000000",
  "modified_by": "Administrator",
  "module": "Qp Supplier Front",
  "name": "qp_SP_EventLog",
@@ -58,5 +72,5 @@
  "permissions": [],
  "sort_field": "modified",
  "sort_order": "DESC",
- "track_changes": 1
+ "track_changes": 0
 }
