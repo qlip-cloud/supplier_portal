@@ -17,7 +17,10 @@ Reabrir:
   - Exige motivo, restaura el estado previo y deja constancia en el timeline.
 
 Roles permitidos para ambas acciones: `can_see_all_documenteme`
-(Administrator + Administrador Documenteme). Administrador Sede/Compras NO.
+(Administrator + Administrador Documenteme) y el rol complementario
+`Cierre Externo Documenteme`. Administrador Sede/Compras sin ese rol NO.
+Si el usuario no tiene vision total, la factura debe estar entre sus
+asignadas.
 """
 
 from datetime import datetime
@@ -33,7 +36,10 @@ from qp_supplier_front.resources.documenteme._reject_base import (
 )
 from qp_supplier_front.resources.response import handler as response
 from qp_supplier_front.services.documenteme_access import (
+    can_access_document_documenteme,
+    can_close_external_documenteme,
     can_see_all_documenteme,
+    get_assigned_sync_line_names,
 )
 from qp_supplier_front.uses_cases.documenteme.finalize_external import (
     build_close_fields,
@@ -50,7 +56,16 @@ def _now():
 
 
 def _has_permission(user_roles):
-    return can_see_all_documenteme(user_roles)
+    return can_close_external_documenteme(user_roles)
+
+
+def _can_access_doc(user_roles, doc):
+    """Valida pertenencia: vision total o factura asignada al usuario."""
+    if can_see_all_documenteme(user_roles):
+        return True
+    assigned = get_assigned_sync_line_names(frappe.session.user)
+    return can_access_document_documenteme(
+        user_roles, assigned, doc.get("document_sync_line"))
 
 
 def _clean_motive(motive):
@@ -80,7 +95,8 @@ def _history(doc_name, message):
 def finalize_external(doc_name, motive):
     """Cierra una factura sin crear en BC/GP ni notificar a documenteme."""
     try:
-        if not _has_permission(frappe.get_roles()):
+        roles = frappe.get_roles()
+        if not _has_permission(roles):
             response(403, "No tiene permisos para cerrar facturas externamente")
             return
 
@@ -94,6 +110,9 @@ def finalize_external(doc_name, motive):
             return
 
         doc = frappe.get_doc(DOCUMENT_DETAIL, doc_name)
+        if not _can_access_doc(roles, doc):
+            response(403, "No tiene acceso a la factura")
+            return
         previous_state = doc.get("nvfac_esta")
         if not can_finalize(previous_state):
             response(
@@ -139,7 +158,8 @@ def finalize_external(doc_name, motive):
 def reopen_external(doc_name, motive):
     """Reabre (break-glass) una factura cerrada."""
     try:
-        if not _has_permission(frappe.get_roles()):
+        roles = frappe.get_roles()
+        if not _has_permission(roles):
             response(403, "No tiene permisos para reabrir facturas")
             return
 
@@ -153,6 +173,9 @@ def reopen_external(doc_name, motive):
             return
 
         doc = frappe.get_doc(DOCUMENT_DETAIL, doc_name)
+        if not _can_access_doc(roles, doc):
+            response(403, "No tiene acceso a la factura")
+            return
         if not can_reopen(doc.get("nvfac_esta")):
             response(
                 400,

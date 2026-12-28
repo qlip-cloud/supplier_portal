@@ -25,6 +25,7 @@ Funciones sin import a Frappe en la firma para facilitar el testeo.
 ROLE_ADMIN_DOCUMENTEME = "Administrador Documenteme"
 ROLE_COMPRAS_DOCUMENTEME = "Administrador Compras Documenteme"
 ROLE_SEDE_DOCUMENTEME = "Administrador Sede Documenteme"
+ROLE_CIERRE_DOCUMENTEME = "Cierre Externo Documenteme"
 
 SEE_ALL_ROLES = ("Administrator", ROLE_ADMIN_DOCUMENTEME)
 
@@ -47,6 +48,35 @@ def can_reassign_documenteme(user_roles):
     pueden reasignar.
     """
     return any(role in (user_roles or []) for role in REASSIGN_ROLES)
+
+
+def can_close_external_documenteme(user_roles):
+    """True si el usuario puede cerrar/reabrir facturas externamente.
+
+    Los roles con vision total conservan el permiso historico. El rol de
+    cierre es complementario: habilita el permiso por si solo, sin cambiar la
+    visibilidad ni los demas permisos que el usuario ya tenga.
+    """
+    roles = list(user_roles or [])
+    return (
+        ROLE_CIERRE_DOCUMENTEME in roles
+        or can_see_all_documenteme(roles)
+    )
+
+
+def can_access_document_documenteme(
+        user_roles, assigned_sync_lines, document_sync_line):
+    """True si el usuario puede acceder a una factura puntual.
+
+    Vision total accede siempre; el resto solo si su sync line figura entre
+    las asignadas al usuario.
+    """
+    if can_see_all_documenteme(user_roles):
+        return True
+    return (
+        bool(document_sync_line)
+        and document_sync_line in (assigned_sync_lines or [])
+    )
 
 
 def can_assign_bc_invoices(user_roles):

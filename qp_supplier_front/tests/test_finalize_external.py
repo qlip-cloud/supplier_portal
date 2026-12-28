@@ -204,6 +204,7 @@ class _FakeDoc(object):
         self.name = "D1"
         self.nvfac_esta = state
         self.nvfac_nume = "F1"
+        self.document_sync_line = "L1"
         self.qp_external_previous_state = previous_state
         self.qp_is_event_completed = 0
         self.qp_event_sequence = "030"
@@ -289,6 +290,99 @@ class TestFinalizeResource(unittest.TestCase):
                 resource.finalize_external("D1", "motivo")
             self.assertEqual(response.call_args[0][0], 403, roles)
 
+    def test_cerrar_permite_rol_cierre_solo_o_complementando_roles(self):
+        from qp_supplier_front.services.documenteme_access import (
+            ROLE_CIERRE_DOCUMENTEME,
+        )
+        cases = (
+            [ROLE_CIERRE_DOCUMENTEME],
+            [ROLE_CIERRE_DOCUMENTEME, "Administrador Sede Documenteme"],
+            [ROLE_CIERRE_DOCUMENTEME, "Administrador Compras Documenteme"],
+            [ROLE_CIERRE_DOCUMENTEME, "Administrador Sede Documenteme",
+             "Administrador Compras Documenteme"],
+        )
+        for roles in cases:
+            frappe.reset_mock()
+            frappe.session.user = "cierre@x.com"
+            frappe.get_roles.return_value = roles
+            frappe.get_all.side_effect = [[{"parent": "L1"}], []]
+            doc = _FakeDoc("E")
+            frappe.get_doc.return_value = doc
+            r1, r2, r3, r4 = self._patched()
+            with r1 as response, r2, r3, r4:
+                resource.finalize_external("D1", "motivo")
+            self.assertEqual(response.call_args[0][0], 200, roles)
+            self.assertTrue(doc.saved, roles)
+
+    def test_cerrar_admin_no_exige_asignacion(self):
+        frappe.get_roles.return_value = ["Administrador Documenteme"]
+        frappe.get_all.side_effect = [[], []]
+        doc = _FakeDoc("E")
+        doc.document_sync_line = "L9"
+        frappe.get_doc.return_value = doc
+        r1, r2, r3, r4 = self._patched()
+        with r1 as response, r2, r3, r4:
+            resource.finalize_external("D1", "motivo")
+        self.assertEqual(response.call_args[0][0], 200)
+        frappe.get_all.assert_not_called()
+
+    def test_cerrar_rol_cierre_rechaza_factura_no_asignada(self):
+        from qp_supplier_front.services.documenteme_access import (
+            ROLE_CIERRE_DOCUMENTEME,
+        )
+        frappe.get_roles.return_value = [
+            ROLE_CIERRE_DOCUMENTEME, "Administrador Sede Documenteme"]
+        frappe.get_all.side_effect = [[{"parent": "L2"}], []]
+        doc = _FakeDoc("E")
+        doc.document_sync_line = "L1"
+        frappe.get_doc.return_value = doc
+        with patch.object(resource, "response") as response:
+            resource.finalize_external("D1", "motivo")
+        self.assertEqual(response.call_args[0][0], 403)
+        self.assertFalse(doc.saved)
+
+    def test_cerrar_rol_cierre_acepta_asignacion_directa(self):
+        from qp_supplier_front.services.documenteme_access import (
+            ROLE_CIERRE_DOCUMENTEME,
+        )
+        frappe.get_roles.return_value = [
+            ROLE_CIERRE_DOCUMENTEME, "Administrador Sede Documenteme"]
+        frappe.get_all.side_effect = [[], [{"name": "L1"}]]
+        doc = _FakeDoc("E")
+        frappe.get_doc.return_value = doc
+        r1, r2, r3, r4 = self._patched()
+        with r1 as response, r2, r3, r4:
+            resource.finalize_external("D1", "motivo")
+        self.assertEqual(response.call_args[0][0], 200)
+        self.assertTrue(doc.saved)
+
+    def test_cerrar_rol_cierre_sin_sync_line_rechaza(self):
+        from qp_supplier_front.services.documenteme_access import (
+            ROLE_CIERRE_DOCUMENTEME,
+        )
+        frappe.get_roles.return_value = [ROLE_CIERRE_DOCUMENTEME]
+        frappe.get_all.side_effect = [[{"parent": "L1"}], []]
+        doc = _FakeDoc("E")
+        doc.document_sync_line = None
+        frappe.get_doc.return_value = doc
+        with patch.object(resource, "response") as response:
+            resource.finalize_external("D1", "motivo")
+        self.assertEqual(response.call_args[0][0], 403)
+        self.assertFalse(doc.saved)
+
+    def test_cerrar_rol_cierre_no_asignado_en_estado_invalido_es_403(self):
+        from qp_supplier_front.services.documenteme_access import (
+            ROLE_CIERRE_DOCUMENTEME,
+        )
+        frappe.get_roles.return_value = [ROLE_CIERRE_DOCUMENTEME]
+        frappe.get_all.side_effect = [[], []]
+        doc = _FakeDoc("BCC")
+        frappe.get_doc.return_value = doc
+        with patch.object(resource, "response") as response:
+            resource.finalize_external("D1", "motivo")
+        self.assertEqual(response.call_args[0][0], 403)
+        self.assertFalse(doc.saved)
+
     def test_reabrir_restaura_estado_previo(self):
         doc = _FakeDoc("FE", previous_state="V")
         frappe.get_doc.return_value = doc
@@ -308,6 +402,36 @@ class TestFinalizeResource(unittest.TestCase):
         with patch.object(resource, "response") as response:
             resource.reopen_external("D1", "motivo")
         self.assertEqual(response.call_args[0][0], 400)
+        self.assertFalse(doc.saved)
+
+    def test_reabrir_permite_rol_cierre_asignado(self):
+        from qp_supplier_front.services.documenteme_access import (
+            ROLE_CIERRE_DOCUMENTEME,
+        )
+        frappe.get_roles.return_value = [
+            ROLE_CIERRE_DOCUMENTEME, "Administrador Sede Documenteme"]
+        frappe.get_all.side_effect = [[{"parent": "L1"}], []]
+        doc = _FakeDoc("FE", previous_state="V")
+        frappe.get_doc.return_value = doc
+        r1, r2, r3, r4 = self._patched()
+        with r1 as response, r2, r3, r4:
+            resource.reopen_external("D1", "error de cierre")
+        self.assertEqual(response.call_args[0][0], 200)
+        self.assertEqual(doc.nvfac_esta, "V")
+        self.assertTrue(doc.saved)
+
+    def test_reabrir_rol_cierre_rechaza_factura_no_asignada(self):
+        from qp_supplier_front.services.documenteme_access import (
+            ROLE_CIERRE_DOCUMENTEME,
+        )
+        frappe.get_roles.return_value = [ROLE_CIERRE_DOCUMENTEME]
+        frappe.get_all.side_effect = [[], []]
+        doc = _FakeDoc("FE", previous_state="V")
+        doc.document_sync_line = "L1"
+        frappe.get_doc.return_value = doc
+        with patch.object(resource, "response") as response:
+            resource.reopen_external("D1", "motivo")
+        self.assertEqual(response.call_args[0][0], 403)
         self.assertFalse(doc.saved)
 
 

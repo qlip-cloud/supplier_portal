@@ -22,6 +22,7 @@ from qp_supplier_front.resources.collection_accounts import (  # noqa: E402
 from qp_supplier_front.simulation import (  # noqa: E402
     collection_invoices_memory as mem,
     collection_seeds as seeds,
+    references_memory as ref,
     session,
 )
 from qp_supplier_front.simulation.store import MemoryStore  # noqa: E402
@@ -35,7 +36,12 @@ class TestCollectionSimGpInMemory(unittest.TestCase):
         seeds.seed_collection_scenario(self.store)
         self.addCleanup(session.reset)
 
+    def _claim_receipts(self, doc_name, receipt_names):
+        doc = mem.memory_get_docs(self.store, [doc_name])[0]
+        ref.memory_claim_receipts(self.store, doc, receipt_names)
+
     def _run(self, doc_names):
+        self._claim_receipts("PI-SIM-0001", ["REC-CA1-1", "REC-CA1-2"])
         with patch.object(collection_runtime, "is_simulation_enabled",
                           return_value=True), \
              patch.object(base, "frappe", MagicMock()), \
@@ -72,6 +78,7 @@ class TestCollectionSimGpInMemory(unittest.TestCase):
         self.assertEqual(len(self.store.query("qp_SP_EventLog")), 0)
 
     def test_aprobacion_bc_mantiene_backend_bc(self):
+        self._claim_receipts("PI-SIM-0001", ["REC-CA1-1", "REC-CA1-2"])
         with patch.object(collection_runtime, "is_simulation_enabled",
                           return_value=True), \
              patch.object(base, "frappe", MagicMock()), \

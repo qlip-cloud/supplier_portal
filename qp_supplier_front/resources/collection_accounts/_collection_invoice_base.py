@@ -519,8 +519,10 @@ def attach_reception_info(rows, data=None):
     - row["detail_lines"]: linea unica derivada del primer item de la OC y
       el monto de la factura (collection no guarda lineas propias).
     - row["allowance_charges"]: lista vacia (collection no registra cargos).
-    - row["recepciones_detalle"]: banco visible de la OC agrupado por recibo
-      (tabla 3 del detalle), con sus productos.
+    - row["recepciones_detalle"]: recibos de la OC agrupados por recibo
+      (tabla 3 del detalle), con sus productos. En estados no definitivos se
+      listan todos los recibos de la OC marcando claimed/selectable; en
+      definitivos solo los reclamados por la factura y sin seleccion.
     - row["recepciones_detalle_por_oc"]: banco agrupado por OC.
     - row["hide_unselected_recibos"]: True en estados definitivos (solo se
       muestran los reclamados por la factura).
@@ -569,33 +571,58 @@ def attach_reception_info(rows, data=None):
         row["allowance_charges"] = []
 
         bank = []
-        if purchase_order and invoice_number:
-            bank = refs.bank_for_invoice(
-                purchase_order, invoice_number
-            ) or []
-            if definitive:
-                bank = [
-                    item for item in bank if item.get("claimed_by_me")
-                ]
+        all_receipts = []
+        if purchase_order:
+            all_receipts = refs.receipts_for(purchase_order) or []
+            if invoice_number:
+                bank = refs.bank_for_invoice(
+                    purchase_order, invoice_number
+                ) or []
+        visible_bank = (
+            [item for item in bank if item.get("claimed_by_me")]
+            if definitive else bank
+        )
 
         # Etiquetas por recibo (supplier_delivery_note o name) para badges y
         # detalle. Los badges muestran el banco de la OC (igual que el
         # detalle): antes de la aprobacion los recibos no estan reclamados
         # (qp_invoice vacio) y con la regla de "solo asignados" el badge
         # quedaria en blanco, a diferencia de documenteme.
-        labels = {}
-        if purchase_order:
-            labels = {
-                receipt.get("name"):
-                    receipt.get("supplier_delivery_note") or receipt.get("name")
-                for receipt in (refs.receipts_for(purchase_order) or [])
-            }
+        labels = {
+            receipt.get("name"):
+                receipt.get("supplier_delivery_note") or receipt.get("name")
+            for receipt in all_receipts
+        }
         row["recepciones"] = [
             labels.get(item.get("name")) or item.get("name")
-            for item in bank
+            for item in visible_bank
         ]
 
-        names = [item.get("name") for item in bank if item.get("name")]
+        if definitive:
+            detail_rows = [
+                dict(item, selectable=False) for item in visible_bank
+            ]
+        else:
+            bank_by_name = {
+                item.get("name"): item for item in bank
+            }
+            detail_rows = []
+            for receipt in all_receipts:
+                name = receipt.get("name")
+                bank_row = bank_by_name.get(name) or {}
+                detail_rows.append({
+                    "name": name,
+                    "amount": receipt.get("total") or 0,
+                    "date": receipt.get("posting_date"),
+                    "claimed_by_me": bool(bank_row.get("claimed_by_me")),
+                    "selectable": (
+                        bool(bank_row.get("selectable"))
+                        if bank_row else False
+                    ),
+                    "qp_invoice": bank_row.get("qp_invoice"),
+                })
+
+        names = [item.get("name") for item in detail_rows if item.get("name")]
         items = refs.receipt_items_for(names) if names else []
         products = build_receipt_products(items)
 
@@ -614,7 +641,7 @@ def attach_reception_info(rows, data=None):
                 "selectable": item.get("selectable", False),
                 "productos": products_by_receipt.get(item.get("name"), []),
             }
-            for item in bank
+            for item in detail_rows
         ]
         row["recepciones_detalle_por_oc"] = (
             [{"numero": purchase_order, "recibos": row["recepciones_detalle"]}]
@@ -927,13 +954,130 @@ def _collection_margin_resolver(components=None):
     )
 
 
+COLLECTION_ACTIVE_STATES = ("E", "V", "T")
+
+
+def _active_invoice_count(purchase_order, data=None):
+    """Facturas de collection activas (E/V/T) de la misma OC.
+
+    Se usa para el caso relajado de auto-aplicacion de recepciones: la OC
+    debe estar asociada a una sola factura activa.
+    """
+    if not purchase_order:
+        return 0
+    filters = {
+        "qp_sync_flow": "COLLECTION",
+        "purchase_order_id": purchase_order,
+        "qp_status": ["in", list(COLLECTION_ACTIVE_STATES)],
+    }
+    get_all = data.get_all if data is not None else frappe.get_all
+    rows = get_all(
+        PURCHASE_INVOICE, filters=filters, fields=["name"]
+    ) or []
+    return len(rows)
+
+
+def _release_claimed_receipts(doc, components, receipt_bank_fn):
+    """Libera los recibos reclamados por ESTA factura (qp_invoice)."""
+    purchase_order = doc.get("nvfac_orde")
+    invoice_number = doc.get("nvfac_nume")
+    if not purchase_order or not invoice_number:
+        return
+    bank = receipt_bank_fn(purchase_order) or []
+    claimed = [
+        row.get("name") for row in bank
+        if row.get("qp_invoice") == invoice_number
+    ]
+    if not claimed:
+        return
+    release_fn = components.get("release_receipts_fn")
+    if release_fn is None:
+        from qp_supplier_front.infrastructure.adapters.receipt_claim_adapter import (
+            release_receipts as release_fn,
+        )
+    release_fn(doc, claimed)
+
+
+def _build_manual_receipt_selection(doc_names, components=None):
+    """Seleccion de recepciones aplicadas para la aprobacion manual.
+
+    Para cada factura de collection (credito con OC):
+    - usa las recepciones ya aplicadas/reclamadas (qp_invoice == nvfac_nume);
+    - si no hay aplicadas y la OC esta en el caso relajado (una sola recepcion
+      disponible y una sola factura activa), aplica automaticamente esa
+      recepcion;
+    - en otro caso no agrega seleccion (el core bloquea "debe aplicar").
+
+    Retorna {doc_name: [receipt_names]}.
+    """
+    from qp_supplier_front.resources.collection_accounts import runtime
+    from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
+        unconsumed_receipts,
+    )
+    from qp_supplier_front.uses_cases.documenteme.receipt_selection import (
+        is_locked_for_user,
+    )
+
+    components = components or runtime.resolve()
+    data = components.get("data")
+    cb = components.get("approve_callbacks") or {}
+    get_docs_fn = cb.get("get_docs_fn", get_docs)
+    receipt_bank_fn = cb.get("receipt_bank_fn", receipt_bank)
+    claim_fn = components.get("claim_receipts_fn")
+
+    selection = {}
+    for doc in get_docs_fn(doc_names):
+        purchase_order = doc.get("nvfac_orde")
+        if not purchase_order:
+            continue
+        bank = receipt_bank_fn(purchase_order) or []
+        applied = [
+            receipt.get("name") for receipt in bank
+            if receipt.get("qp_invoice") == doc.get("nvfac_nume")
+        ]
+        if applied:
+            selection[doc.get("name")] = applied
+            continue
+        if is_locked_for_user(doc.get("nvfac_esta"), is_super=False):
+            continue
+        available = unconsumed_receipts(bank)
+        if len(available) != 1:
+            continue
+        if _active_invoice_count(purchase_order, data) != 1:
+            continue
+        receipt_name = available[0].get("name")
+        if claim_fn is not None:
+            claim_fn(doc, [receipt_name])
+        selection[doc.get("name")] = [receipt_name]
+    return selection
+
+
 def collect_document_violations(doc_names):
-    """Violaciones de aprobacion automatica por factura (sin side effects)."""
-    docs = get_docs(doc_names)
-    margin_resolver = _collection_margin_resolver()
-    return mapping.collect_validation_violations(
-        docs, po_exists, receipt_bank, resolve_rule_fn=resolve_rule,
-        margin_fn=margin_resolver.epsilon_for,
+    """Violaciones de seleccion manual por factura (sin side effects).
+
+    Las facturas de collection son de CREDITO: la aprobacion manual exige
+    recibos aplicados cuando la OC tiene recepciones disponibles, salvo el
+    caso relajado (una sola recepcion + una sola factura activa). Devuelve
+    [{"nvfac_nume", "violations": [...], "blocking": bool}].
+    """
+    from qp_supplier_front.resources.collection_accounts import runtime
+    from qp_supplier_front.uses_cases.documenteme.approve import (
+        collect_selection_violations,
+    )
+
+    components = runtime.resolve()
+    data = components.get("data")
+    cb = components.get("approve_callbacks") or {}
+    get_docs_fn = cb.get("get_docs_fn", get_docs)
+    po_exists_fn = cb.get("po_exists_fn", po_exists)
+    receipt_bank_fn = cb.get("receipt_bank_fn", receipt_bank)
+    docs = get_docs_fn(doc_names)
+    return collect_selection_violations(
+        docs,
+        po_exists_fn,
+        receipt_bank_fn,
+        lambda purchase_order: _active_invoice_count(purchase_order, data),
+        margin_fn=_collection_margin_resolver(components).epsilon_for,
     )
 
 
@@ -989,6 +1133,8 @@ def approve_collection_invoices_core(doc_names, send_request_fn=None,
         )
         build_invoice_fn = _capture_gp_tipo(build_invoice_fn)
 
+    selected_receipts = _build_manual_receipt_selection(doc_names, components)
+
     result = approve_collection_invoices(
         doc_names,
         get_docs_fn=cb.get("get_docs_fn", get_docs),
@@ -1009,13 +1155,28 @@ def approve_collection_invoices_core(doc_names, send_request_fn=None,
         resolve_rule_fn=cb.get("resolve_rule_fn", resolve_rule),
         build_invoice_fn=build_invoice_fn,
         margin_fn=margin_resolver.epsilon_for,
+        selected_receipts=selected_receipts,
     )
     return result
 
 
 def reject(doc_names, motive, is_invoice_error=False):
-    """Rechazo manual SINCRONO: solo cambia el estado local a 'R'."""
+    """Rechazo manual SINCRONO: cambia el estado local a 'R' y libera los
+    recibos reclamados por la factura."""
+    from qp_supplier_front.resources.collection_accounts import runtime
+
+    components = runtime.resolve()
+    cb = components.get("approve_callbacks") or {}
+    get_docs_fn = cb.get("get_docs_fn", get_docs)
+    receipt_bank_fn = cb.get("receipt_bank_fn", receipt_bank)
+    docs_by_name = {
+        doc.get("name"): doc for doc in (get_docs_fn(doc_names) or [])
+    }
+
     for name in doc_names:
+        doc = docs_by_name.get(name)
+        if doc is not None:
+            _release_claimed_receipts(doc, components, receipt_bank_fn)
         frappe.db.set_value(
             PURCHASE_INVOICE,
             name,
