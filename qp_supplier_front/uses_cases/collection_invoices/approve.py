@@ -37,6 +37,7 @@ def approve_collection_invoices(
     force=False,
     resolve_rule_fn=None,
     build_invoice_fn=None,
+    selected_receipts=None,
 ):
     """Aprueba en lote las facturas de cuentas de cobro contra BC.
 
@@ -73,4 +74,5 @@ def approve_collection_invoices(
         force=force,
         resolve_rule_fn=resolve_rule_fn,
         build_invoice_fn=build_invoice_fn,
+        selected_receipts=selected_receipts,
     )
