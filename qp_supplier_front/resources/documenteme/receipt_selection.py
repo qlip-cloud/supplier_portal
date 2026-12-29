@@ -63,19 +63,38 @@ def _resolve_doc(doc_name, data):
     return docs[0] if docs else None
 
 
-def _banco_response(doc, bank):
+def _margin_epsilon_resolver(components):
+    from qp_supplier_front.infrastructure.adapters.approval_margin_adapter import (
+        ApprovalMarginResolver,
+    )
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        MARGIN_SCOPE_DOCUMENTEME,
+    )
+    return ApprovalMarginResolver(
+        scope=MARGIN_SCOPE_DOCUMENTEME,
+        data=components.get("data"),
+        frappe_module=frappe,
+    )
+
+
+def _banco_response(doc, bank, margin_epsilon=None):
     claimed_names = [
         row.get("name") for row in bank if row.get("claimed_by_me")
     ]
     current_sum = sum_selected(
         bank, claimed_names, doc.get("nvfac_stot")
     )
+    tolerance = DEFAULT_EPSILON
+    if margin_epsilon is not None and margin_epsilon > tolerance:
+        tolerance = margin_epsilon
     return {
         "stot": doc.get("nvfac_stot") or 0,
         "current_sum": current_sum,
         "classification": classify_selection(
-            doc.get("nvfac_stot"), current_sum, DEFAULT_EPSILON
+            doc.get("nvfac_stot"), current_sum, DEFAULT_EPSILON,
+            margin_epsilon=margin_epsilon,
         ),
+        "tolerance": tolerance,
         "receipts": bank,
     }
 
@@ -100,7 +119,8 @@ def get_bank(doc_name):
         is_super = can_super_approve_for_bundle(components)
         if is_locked_for_user(doc.get("nvfac_esta"), is_super=is_super):
             bank = [dict(row, selectable=False) for row in (bank or [])]
-        response(200, "ok", _banco_response(doc, bank))
+        margin_epsilon = _margin_epsilon_resolver(components).epsilon_for(doc)
+        response(200, "ok", _banco_response(doc, bank, margin_epsilon))
 
     except Exception as error:
         frappe.db.rollback()
@@ -155,8 +175,11 @@ def apply(doc_name, receipt_names=None):
         if release_only:
             classification = "parcial"
         else:
+            margin_epsilon = _margin_epsilon_resolver(components).epsilon_for(doc)
             ok, error, classification = validate_apply(
-                doc, receipt_names, bank, DEFAULT_EPSILON, is_super=is_super
+                doc, receipt_names, bank, DEFAULT_EPSILON,
+                margin_epsilon=margin_epsilon,
+                is_super=is_super,
             )
             if not ok:
                 response(400, error, {"classification": classification})

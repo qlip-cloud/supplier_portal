@@ -220,6 +220,23 @@ def memory_create_purchase_invoice(store, collection_account_name):
     return pi_name
 
 
+def _margin_resolver(store):
+    from qp_supplier_front.infrastructure.adapters.approval_margin_adapter import (
+        ApprovalMarginResolver,
+    )
+    from qp_supplier_front.infrastructure.adapters.data_facade import (
+        DataFacade,
+    )
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        MARGIN_SCOPE_COLLECTION,
+    )
+
+    return ApprovalMarginResolver(
+        scope=MARGIN_SCOPE_COLLECTION,
+        data=DataFacade(store=store),
+    )
+
+
 def memory_evaluate_purchase_invoice(store, pi_name):
     """Valida la factura (regla de CREDITO: banco de recepciones) y fija V,
     o la deja en E y la asigna automaticamente (sin ErrorUrgente)."""
@@ -227,11 +244,13 @@ def memory_evaluate_purchase_invoice(store, pi_name):
     if not row:
         return {"ok": False, "warnings": []}
     doc = mapping.build_document_dict(row)
+    margin_resolver = _margin_resolver(store)
     warnings = mapping.collect_validation_violations(
         [doc],
         lambda po: memory_po_exists(store, po),
         lambda po: memory_get_receipt_bank(store, po),
         resolve_rule_fn=lambda d: memory_resolve_rule(store, d),
+        margin_fn=margin_resolver.epsilon_for,
     )
     if warnings:
         first = (warnings[0].get("violations") or [""])[0]
@@ -431,6 +450,7 @@ def memory_run_collection_auto_assign(store, doc_names=None):
     Las facturas de collection son de CREDITO: se asignan cuando su OC no esta
     cubierta por una combinacion exacta de recepciones no consumidas.
     """
+    margin_resolver = _margin_resolver(store)
     return auto_assign_core(
         candidates_fn=lambda names=None: _pi_candidates(store, names),
         get_oc_context_fn=lambda po: _pi_oc_context(store, po),
@@ -442,6 +462,7 @@ def memory_run_collection_auto_assign(store, doc_names=None):
         add_assignees_fn=lambda pi, users: _pi_add_assignees(
             store, pi, users),
         doc_names=doc_names,
+        margin_fn=margin_resolver.epsilon_for,
     )
 
 
