@@ -187,6 +187,7 @@ $(document).ready(function () {
             appendUniqueRows($accordion, response.data);
             $accordion.find('input[name="seleccion"]').prop("checked", false);
             updateBatchActionState();
+            initReceiptBanks();
             $("#loading").hide();
         });
     }
@@ -508,19 +509,35 @@ $(document).ready(function () {
                     return;
                 }
                 var violations = (response.data && response.data.violations) || [];
+
+                var renderViolations = function (items) {
+                    return items.map(function (item) {
+                        var html = "<li><strong>" + escapeHtml(item.nvfac_nume || "") + "</strong><ul>";
+                        (item.violations || []).forEach(function (message) {
+                            html += "<li>" + escapeHtml(message) + "</li>";
+                        });
+                        html += "</ul></li>";
+                        return html;
+                    }).join("");
+                };
+
+                var blocking = violations.filter(function (item) {
+                    return item.blocking;
+                });
+                if (blocking.length > 0) {
+                    frappe.msgprint(
+                        "No se puede aprobar las siguientes facturas hasta resolver lo indicado:<br><ul>" +
+                        renderViolations(blocking) + "</ul>"
+                    );
+                    return;
+                }
+
                 if (violations.length === 0) {
                     doApprove(false);
                     return;
                 }
 
-                var detail = violations.map(function (item) {
-                    var html = "<li><strong>" + escapeHtml(item.nvfac_nume || "") + "</strong><ul>";
-                    (item.violations || []).forEach(function (message) {
-                        html += "<li>" + escapeHtml(message) + "</li>";
-                    });
-                    html += "</ul></li>";
-                    return html;
-                }).join("");
+                var detail = renderViolations(violations);
 
                 frappe.confirm(
                     "Las siguientes facturas no cumplen las condiciones de aprobaci&oacute;n autom&aacute;tica:<br><ul>" + detail + "</ul>&iquest;Desea continuar con la aprobaci&oacute;n de todas las facturas seleccionadas?",
@@ -552,6 +569,292 @@ $(document).ready(function () {
 
     $("#motive_text").on("input", function () {
         $("#confirm-reject").prop("disabled", $(this).val().trim() === "");
+    });
+
+    // =====================================================================
+    // Banco de recepciones: seleccion manual (Aplicar / Actualizar / liberar)
+    // =====================================================================
+    var URL_RENDER_ROW = "qp_supplier_front.resources.collection_accounts.collection_invoices.render_row";
+    var URL_RECEIPT_APPLY = "qp_supplier_front.resources.collection_accounts.receipt_selection.apply";
+
+    function fmtMoney(value) {
+        var n = parseFloat(value) || 0;
+        return "$" + n.toLocaleString("es-CO", {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 2
+        });
+    }
+
+    function receiptBankState($bank) {
+        var stot = parseFloat($bank.attr("data-stot")) || 0;
+        var sum = 0;
+        var count = 0;
+        $bank.find(".receipt-select:checked").each(function () {
+            sum += parseFloat($(this).attr("data-amount")) || 0;
+            count++;
+        });
+        var epsilon = 0.01;
+        var classification;
+        if (sum > stot + epsilon) {
+            classification = "excede";
+        } else if (Math.abs(sum - stot) <= epsilon) {
+            classification = "completo";
+        } else {
+            classification = "parcial";
+        }
+        return { sum: sum, count: count, stot: stot, classification: classification };
+    }
+
+    var RECEIPT_CLASS_LABELS = {
+        completo: "Completo",
+        parcial: "Parcial",
+        excede: "Excede el total"
+    };
+    var RECEIPT_CLASS_COLORS = {
+        completo: "#28a745",
+        parcial: "#ffc107",
+        excede: "#dc3545"
+    };
+
+    function claimedReceiptNames($bank) {
+        var names = [];
+        $bank.find(".receipt-item").each(function () {
+            var $item = $(this);
+            if (String($item.attr("data-claimed") || "") !== "1") {
+                return;
+            }
+            var $chk = $item.find(".receipt-select");
+            var name = $chk.length ? $chk.val() : $item.attr("data-name");
+            if (name) {
+                names.push(String(name));
+            }
+        });
+        return names;
+    }
+
+    function checkedReceiptNames($bank) {
+        var names = [];
+        $bank.find(".receipt-select:checked").each(function () {
+            names.push(String($(this).val()));
+        });
+        return names;
+    }
+
+    function sameReceiptSet(left, right) {
+        var a = {};
+        var b = {};
+        (left || []).forEach(function (name) {
+            a[String(name)] = true;
+        });
+        (right || []).forEach(function (name) {
+            b[String(name)] = true;
+        });
+        var leftKeys = Object.keys(a);
+        var rightKeys = Object.keys(b);
+        if (leftKeys.length !== rightKeys.length) {
+            return false;
+        }
+        for (var i = 0; i < leftKeys.length; i++) {
+            if (!b[leftKeys[i]]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function describeReceiptChanges(appliedNames, selectedNames) {
+        var released = 0;
+        var added = 0;
+        (appliedNames || []).forEach(function (name) {
+            if ((selectedNames || []).indexOf(name) === -1) {
+                released++;
+            }
+        });
+        (selectedNames || []).forEach(function (name) {
+            if ((appliedNames || []).indexOf(name) === -1) {
+                added++;
+            }
+        });
+        var parts = [];
+        if (released) {
+            parts.push("se liberar\u00e1n " + released + " recibo(s)");
+        }
+        if (added) {
+            parts.push("se aplicar\u00e1n " + added + " recibo(s)");
+        }
+        return parts.join(", ");
+    }
+
+    function renderReceiptBank($bank) {
+        if ($bank.length === 0) {
+            return;
+        }
+        var state = receiptBankState($bank);
+        $bank.find(".receipt-selected-sum").text(
+            fmtMoney(state.sum) + " / " + fmtMoney(state.stot)
+        );
+        var $badge = $bank.find(".receipt-classification");
+        $badge.text(RECEIPT_CLASS_LABELS[state.classification] || "");
+        $badge.css("background-color", RECEIPT_CLASS_COLORS[state.classification] || "#6c757d");
+        $badge.css("color", "#fff");
+
+        var claimedNames = claimedReceiptNames($bank);
+        var selectedNames = checkedReceiptNames($bank);
+        var hasApplied = claimedNames.length > 0;
+        var hasSelection = selectedNames.length > 0;
+        var hasChanges = !sameReceiptSet(claimedNames, selectedNames);
+
+        var $apply = $bank.find(".receipt-apply");
+        $apply.text(hasApplied ? "Actualizar" : "Aplicar");
+        $apply.attr("title", hasApplied ? "Actualizar" : "Aplicar");
+        $apply.prop("disabled", hasApplied ? !hasChanges : !hasSelection);
+
+        // Completo: ya se cubre el total; bloquea marcar mas recibos.
+        $bank.find(".receipt-select").each(function () {
+            var $chk = $(this);
+            if (!$chk.prop("checked") && state.classification === "completo") {
+                $chk.prop("disabled", true);
+            } else if (!$chk.hasClass("force-disabled")) {
+                $chk.prop("disabled", false);
+            }
+        });
+    }
+
+    function initReceiptBanks() {
+        $(".receipt-bank").each(function () {
+            renderReceiptBank($(this));
+        });
+    }
+
+    function renderReceiptBankFor(element) {
+        renderReceiptBank($(element).closest(".receipt-bank"));
+    }
+
+    // Fallback accesible desde el onchange inline del checkbox (acordeon).
+    window.renderReceiptBankFor = renderReceiptBankFor;
+
+    function refreshCollectionRow(docName) {
+        if (!docName) {
+            reloadList();
+            return;
+        }
+        petition_get_data({ doc_name: docName }, URL_RENDER_ROW, function (response) {
+            if (!response || response.status !== 200 || !response.data) {
+                reloadList();
+                return;
+            }
+            var $current = $("tr.card-header").filter(function () {
+                return $(this).attr("data-row") === docName;
+            });
+            if (!$current.length) {
+                reloadList();
+                return;
+            }
+            var target = $current.attr("data-target");
+            var $detail = target ? $(target) : $();
+            if (!$detail.length) {
+                reloadList();
+                return;
+            }
+            var wasOpen = $detail.hasClass("show");
+            var $rows = $("<tbody>").html(response.data).children("tr");
+            var $newHeader = $rows.filter(".card-header");
+            var $newDetail = $rows.not(".card-header");
+            if (!$newHeader.length || !$newDetail.length) {
+                reloadList();
+                return;
+            }
+            if (wasOpen) {
+                $newHeader.attr("aria-expanded", "true");
+                $newDetail.addClass("show");
+            }
+            $current.replaceWith($newHeader);
+            $detail.replaceWith($newDetail);
+            initReceiptBanks();
+            updateBatchActionState();
+        });
+    }
+
+    $(document).on("change", ".receipt-select", function () {
+        renderReceiptBankFor(this);
+    });
+
+    $(document).on("click", ".receipt-apply", function () {
+        var $bank = $(this).closest(".receipt-bank");
+        var docName = $bank.attr("data-doc");
+        var state = receiptBankState($bank);
+        var claimedNames = claimedReceiptNames($bank);
+        var receiptNames = checkedReceiptNames($bank);
+        var hasApplied = claimedNames.length > 0;
+        var hasChanges = !sameReceiptSet(claimedNames, receiptNames);
+        var releaseAll = false;
+        var payload = { doc_name: docName };
+        var countLabel = "";
+
+        if (receiptNames.length === 0) {
+            if (!hasApplied) {
+                frappe.msgprint("Seleccione al menos un recibo para aplicar.");
+                return;
+            }
+            releaseAll = true;
+            payload.receipt_names = JSON.stringify([]);
+        } else {
+            payload.receipt_names = JSON.stringify(receiptNames);
+            countLabel = receiptNames.length + " recibo(s)";
+        }
+
+        if (hasApplied && !hasChanges) {
+            return;
+        }
+
+        var msg;
+        if (hasApplied) {
+            if (releaseAll) {
+                msg = "Se liberar\u00e1n los recibos aplicados a la factura. " +
+                    "\u00bfDesea continuar?";
+            } else {
+                msg = "Se actualizar\u00e1n los recibos aplicados a la factura (" +
+                    describeReceiptChanges(claimedNames, receiptNames) +
+                    "). \u00bfDesea continuar?";
+            }
+        } else if (state.classification === "completo") {
+            msg = "Al confirmar se aplicar\u00e1n " + countLabel +
+                " a la factura. \u00bfDesea continuar?";
+        } else if (state.classification === "excede") {
+            msg = "La selecci\u00f3n excede el total de la factura. " +
+                "\u00bfDesea continuar?";
+        } else {
+            msg = "La selecci\u00f3n no cubre el total de la factura. " +
+                "Quedar\u00e1 aplicada y no estar\u00e1 disponible para otras " +
+                "facturas. \u00bfDesea continuar?";
+        }
+
+        frappe.confirm(msg, function () {
+            var overlayEl = document.getElementById("overlay");
+            var savedOnClick = overlayEl ? overlayEl.onclick : null;
+            if (overlayEl) {
+                overlayEl.onclick = null;
+                overlayEl.style.display = "block";
+            }
+
+            petition_get_data(payload, URL_RECEIPT_APPLY, function (response) {
+                if (overlayEl) {
+                    overlayEl.onclick = savedOnClick;
+                    overlayEl.style.display = "none";
+                }
+                if (response && response.status === 200) {
+                    refreshCollectionRow(docName);
+                    frappe.show_alert({
+                        message: response.msg,
+                        indicator: "green"
+                    }, 7);
+                    return;
+                }
+                frappe.msgprint(response && response.msg ? response.msg : "No se pudo aplicar la selecci\u00f3n");
+            });
+        }, function () {
+            // Cancelar: la seleccion queda intacta.
+        });
     });
 
     // =====================================================================
@@ -1039,5 +1342,9 @@ $(document).ready(function () {
             }
         });
     });
+
+    // Render inicial del banco de recepciones (las filas iniciales vienen
+    // renderizadas desde el servidor).
+    initReceiptBanks();
 
 });

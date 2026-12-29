@@ -25,6 +25,7 @@ from qp_supplier_front.services import documenteme_access  # noqa: E402
 SEE_ALL = "Administrador Documenteme"
 COMPRAS = "Administrador Compras Documenteme"
 SEDE = "Administrador Sede Documenteme"
+CIERRE = "Cierre Externo Documenteme"
 
 
 class TestCanSeeAllDocumenteme(unittest.TestCase):
@@ -115,6 +116,73 @@ class TestIsSedeDocumenteme(unittest.TestCase):
 
     def test_none_false(self):
         self.assertFalse(documenteme_access.is_sede_documenteme(None))
+
+
+class TestCanCloseExternalDocumenteme(unittest.TestCase):
+
+    def test_rol_cierre_solo_habilita(self):
+        self.assertTrue(
+            documenteme_access.can_close_external_documenteme([CIERRE]))
+
+    def test_rol_cierre_complementa_sede_y_compras(self):
+        for roles in ([CIERRE, SEDE], [CIERRE, COMPRAS],
+                      [CIERRE, SEDE, COMPRAS]):
+            self.assertTrue(
+                documenteme_access.can_close_external_documenteme(roles),
+                roles)
+
+    def test_admin_ve_todo_sigue_habilitado(self):
+        for roles in (["Administrator"], [SEE_ALL]):
+            self.assertTrue(
+                documenteme_access.can_close_external_documenteme(roles),
+                roles)
+
+    def test_sin_rol_cierre_no_habilita(self):
+        for roles in ([SEDE], [COMPRAS], [SEDE, COMPRAS], [], None):
+            self.assertFalse(
+                documenteme_access.can_close_external_documenteme(roles),
+                roles)
+
+    def test_rol_cierre_no_cambia_vision_ni_reasignacion(self):
+        self.assertFalse(
+            documenteme_access.can_see_all_documenteme([CIERRE]))
+        self.assertFalse(
+            documenteme_access.can_see_all_documenteme([CIERRE, SEDE]))
+        self.assertFalse(
+            documenteme_access.can_reassign_documenteme([CIERRE]))
+        self.assertFalse(
+            documenteme_access.can_reassign_documenteme([CIERRE, SEDE]))
+
+    def test_rol_cierre_no_otorga_aprobacion_ni_asignacion_bc(self):
+        self.assertFalse(documenteme_access.can_assign_bc_invoices([CIERRE]))
+        self.assertFalse(documenteme_access.is_sede_documenteme([CIERRE]))
+
+
+class TestCanAccessDocumentDocumenteme(unittest.TestCase):
+
+    def test_ve_todo_accede_siempre(self):
+        for roles in (["Administrator"], [SEE_ALL]):
+            self.assertTrue(
+                documenteme_access.can_access_document_documenteme(
+                    roles, [], "L1"))
+            self.assertTrue(
+                documenteme_access.can_access_document_documenteme(
+                    roles, None, None))
+
+    def test_restringido_accede_solo_si_esta_asignada(self):
+        roles = [CIERRE, SEDE]
+        self.assertTrue(
+            documenteme_access.can_access_document_documenteme(
+                roles, ["L1", "L2"], "L2"))
+        self.assertFalse(
+            documenteme_access.can_access_document_documenteme(
+                roles, ["L1"], "L2"))
+        self.assertFalse(
+            documenteme_access.can_access_document_documenteme(
+                roles, [], "L1"))
+        self.assertFalse(
+            documenteme_access.can_access_document_documenteme(
+                roles, ["L1"], None))
 
 
 class TestGetAssignedSyncLinesFilters(unittest.TestCase):

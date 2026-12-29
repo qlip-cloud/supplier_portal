@@ -12,10 +12,11 @@ Hay dos situaciones distintas:
   `qp_SP_PurchaseInvoiceBC`. BC no tiene nada que reversar: la factura se
   devuelve a "E" localmente y queda lista para el reintento.
 - **requires_bc**: la factura la creamos nosotros (hay PI y/o PIBC con su
-  numero BC). Tambien se revierte localmente y se desvincula lo derivado; el
-  aviso de reversion a BC se intenta via el notificador (contrato pendiente).
-  La factura queda marcada como "solo accion manual": no participa de la
-  aprobacion ni del rechazo automaticos.
+  numero BC). Se intenta eliminar en BC via el notificador; solo `deleted`
+  (2xx) permite revertir automaticamente. `not_found` (404) o `error` omiten
+  la factura salvo que un Administrator fuerce (`force`). Al revertir se
+  desvincula lo derivado y la factura queda marcada como "solo accion
+  manual": no participa de la aprobacion ni del rechazo automaticos.
 
 Sin imports a Frappe: funciones puras y testables en aislamiento.
 """
@@ -24,16 +25,74 @@ from qp_supplier_front.uses_cases.documenteme.revert_common import (
     build_revert_to_analysis_fields,
     clean_motive,
 )
-
 STATE_CREATED_BC = "BCC"
 
 MODE_LOCAL = "local"
+
 MODE_REQUIRES_BC = "requires_bc"
 
+BC_OUTCOME_DELETED = "deleted"
+BC_OUTCOME_NOT_FOUND = "not_found"
+BC_OUTCOME_ERROR = "error"
+BC_OUTCOME_SKIPPED = "skipped"
+BC_OUTCOMES_CONFIRMED = (BC_OUTCOME_DELETED, BC_OUTCOME_SKIPPED)
+BC_OUTCOMES_REQUIRING_FORCE = (BC_OUTCOME_NOT_FOUND, BC_OUTCOME_ERROR)
+FORCE_PERMISSION_ROLE = "Administrator"
+
 BC_PENDING_MESSAGE = (
-    "Esta factura fue creada por nosotros en BC. No se aviso la reversion "
-    "a BC."
+    "Esta factura fue creada por nosotros en BC. Al revertir se intentara "
+    "eliminarla en BC; si BC no confirma la eliminacion, solo un Administrator "
+    "podra forzar la reversion."
 )
+
+
+def can_force_revert(user_roles):
+    """Solo el rol Administrator puede forzar una reversion no confirmada."""
+    return FORCE_PERMISSION_ROLE in (user_roles or [])
+
+
+def reversal_outcome(result):
+    """Normaliza el resultado del notificador BC a un outcome conocido.
+
+    Acepta el contrato dict del adaptador y valores legacy (None/True/False)
+    usados por la simulacion y por pruebas existentes. Un valor desconocido
+    se trata como error (fail-safe).
+    """
+    if isinstance(result, dict):
+        outcome = str(result.get("outcome") or "")
+        if (
+            outcome in BC_OUTCOMES_CONFIRMED
+            or outcome in BC_OUTCOMES_REQUIRING_FORCE
+        ):
+            return outcome
+        return BC_OUTCOME_ERROR
+    if result is None:
+        return BC_OUTCOME_SKIPPED
+    return BC_OUTCOME_DELETED if result else BC_OUTCOME_ERROR
+
+
+def requires_force(outcome):
+    """True si el resultado BC impide revertir sin forzar."""
+    return outcome in BC_OUTCOMES_REQUIRING_FORCE
+
+
+def build_blocked_bc_reason(result):
+    """Mensaje para el usuario cuando BC no confirma y no se fuerza."""
+    no = ""
+    status_code = ""
+    if isinstance(result, dict):
+        no = result.get("no") or ""
+        status_code = result.get("status_code")
+    outcome = reversal_outcome(result)
+    if outcome == BC_OUTCOME_NOT_FOUND:
+        base = "BC informo que la factura {} no existe (404)".format(
+            no or "-"
+        )
+    else:
+        base = (
+            "BC no confirmo la eliminacion de la factura {} (status {})"
+        ).format(no or "-", status_code or "-")
+    return "{}. Solo Administrator puede forzar la reversion.".format(base)
 
 
 def can_offer_revert(state):
@@ -100,17 +159,23 @@ def build_history_message(motive):
     ).format(clean_motive(motive))
 
 
-def build_created_history_message(old_bc_number, motive, bc_notified=False):
+def build_created_history_message(old_bc_number, motive, bc_notified=False,
+                                  bc_forced=False):
     """Entrada de historial para la reversion con documento BC desvinculado.
 
-    Si el notificador de BC aun no esta disponible se deja constancia de que
-    el aviso quedo pendiente; la factura ya se revirtio localmente igual.
+    - notificado: BC confirmo la eliminacion (2xx).
+    - forzado: un Administrator forzo la reversion sin confirmacion de BC.
+    - pendiente: no aplica aviso BC (p. ej. flujo GP) o no hubo notificador.
     """
-    status = (
-        "Aviso a BC: notificado."
-        if bc_notified
-        else "Aviso a BC: pendiente (servicio no disponible)."
-    )
+    if bc_notified:
+        status = "Aviso a BC: notificado."
+    elif bc_forced:
+        status = (
+            "Aviso a BC: forzado por Administrator "
+            "(BC no confirmo la eliminacion)."
+        )
+    else:
+        status = "Aviso a BC: pendiente (servicio no disponible)."
     return (
         "Factura revertida manualmente de Creada en BC al estado En Validación "
         "(documento BC {} desvinculado). Motivo: {}. {}"

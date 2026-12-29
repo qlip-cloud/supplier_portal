@@ -171,6 +171,18 @@ class TestDetailTemplates(unittest.TestCase):
         self.assertIn("oc-products-group", html)
         self.assertIn("receipt-select", html)
 
+    def test_recepcion_aplicada_expone_data_claimed(self):
+        row = _row(False)
+        claimed = dict(_receipt("REC1", "OC001"))
+        claimed["claimed_by_me"] = True
+        row["recepciones_detalle"] = [claimed]
+        row["recepciones_detalle_por_oc"] = [
+            {"numero": "OC001", "recibos": [claimed]},
+        ]
+        html = self._render_row(False, row=row)
+        self.assertIn('data-claimed="1"', html)
+        self.assertIn("receipt-apply", html)
+
     def test_modal_body_incluye_las_dos_pestanas(self):
         template = _env().get_template(
             "qp_supplier_front/templates/modal/invoice_detail_body.html")

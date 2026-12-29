@@ -87,6 +87,54 @@ class TestSyncLogAndLines(unittest.TestCase):
                                     filters={"parent": "999999999:F1"})
         self.assertEqual(len(attempts), 1)
         self.assertEqual(attempts[0]["status"], "Success")
+        self.assertEqual(attempts[0]["attempt_count"], 1)
+        self.assertTrue(attempts[0].get("fingerprint"))
+
+    def test_log_sync_attempt_dedupe_contador(self):
+        response = {"Result": 1, "Description": "No se encuentran documentos"}
+        mem.memory_log_sync_attempt(
+            self.store, "999999999:F1", "Error",
+            "No se encuentran documentos", response)
+        mem.memory_log_sync_attempt(
+            self.store, "999999999:F1", "Error",
+            "No se encuentran documentos", response)
+        attempts = self.store.query("qp_SP_DetailSyncAttempt",
+                                    filters={"parent": "999999999:F1"})
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(attempts[0]["attempt_count"], 2)
+        self.assertTrue(attempts[0].get("first_attempt_date"))
+
+    def test_log_sync_attempt_respuesta_distinta_agrega_fila(self):
+        mem.memory_log_sync_attempt(
+            self.store, "999999999:F1", "Error", "error A", "error A")
+        mem.memory_log_sync_attempt(
+            self.store, "999999999:F1", "Error", "error B", "error B")
+        attempts = self.store.query("qp_SP_DetailSyncAttempt",
+                                    filters={"parent": "999999999:F1"})
+        self.assertEqual(len(attempts), 2)
+
+    def test_log_sync_attempt_no_guarda_base64(self):
+        response = {
+            "Result": 0, "Document": {"Detalle": []},
+            "lAttached": [{"Nvdoc_nomb": "f.pdf",
+                           "Nvdoc_file": "A" * 5000}],
+        }
+        mem.memory_log_sync_attempt(
+            self.store, "999999999:F1", "Success", None, response)
+        attempts = self.store.query("qp_SP_DetailSyncAttempt",
+                                    filters={"parent": "999999999:F1"})
+        self.assertNotIn("AAAA", attempts[0]["response"])
+        self.assertIn("f.pdf", attempts[0]["response"])
+
+    def test_create_sync_log_compacta_listado(self):
+        response = {"Result": 0, "LDocuments": [
+            {"Nvfac_nume": "FV-1"}, {"Nvfac_nume": "FV-2"}]}
+        name = mem.memory_create_sync_log(
+            self.store, "C", SIM_NIT, "ep", "p", response, 200)
+        log = self.store.get("qp_SP_DocumentSyncLog", name)
+        self.assertNotIn("FV-1", log["response"])
+        self.assertIn('"documents": 2', log["response"])
+        self.assertEqual(log["payload"], "p")
 
     def test_mark_line_completed(self):
         mem.memory_create_sync_lines(

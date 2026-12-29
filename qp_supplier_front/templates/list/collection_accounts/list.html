@@ -1,7 +1,7 @@
 {% if collection_accounts %}
 {% for collection_account in collection_accounts %}
 <tr>
-    <td>{{ collection_account.name }}</td>
+    <td>{{ collection_account.nvfac_nume or collection_account.name }}</td>
     <td>{{ collection_account.purchase_order }}</td>
     <td>{{ collection_account.status or "-" }}</td>
     <td>{{ frappe.format_date(collection_account.creation_date, "dd/MM/yyyy") if collection_account.creation_date else "-" }}</td>

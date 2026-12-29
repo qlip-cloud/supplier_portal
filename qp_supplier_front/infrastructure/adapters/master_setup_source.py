@@ -25,13 +25,29 @@ MASTER_SETUP_DOCTYPE = "qp_SP_MasterSetup"
 # (boton Actualizar y sync programado). La carga manual por rango lo ignora.
 NEW_INVOICE_FETCH_BLOCK_FIELD = "documenteme_block_new_invoice_fetch"
 
+MARGIN_SCOPE_DOCUMENTEME = "documenteme"
+MARGIN_SCOPE_COLLECTION = "collection"
+
+MARGIN_FIELDS = {
+    MARGIN_SCOPE_DOCUMENTEME: (
+        "documenteme_approval_margin_enabled",
+        "documenteme_approval_margin_percent",
+    ),
+    MARGIN_SCOPE_COLLECTION: (
+        "collection_approval_margin_enabled",
+        "collection_approval_margin_percent",
+    ),
+}
+
 DEFAULT_SEDE_SOURCE = "qp_md_headquarter"
 DEFAULT_REJECT_MAX_ATTEMPTS = 5
 DEFAULT_REJECT_RETRY_INTERVAL = 60
 DEFAULT_REJECT_EVENT_DELAY = 60
 
 SUPER_APPROVER_FIELDS = (
+    "tipo",
     "user",
+    "region",
     "enabled",
     "threshold_amount",
     "limit_amount",
@@ -54,6 +70,32 @@ def flag_enabled(value):
     if isinstance(value, str):
         return value.strip().lower() in ("1", "true")
     return False
+
+
+def percent_value(value):
+    """Interpreta un porcentaje (0-100) sin depender de truthiness raro.
+
+    Valores no numericos (MagicMock, None, etc.) devuelven 0.0.
+    """
+    if isinstance(value, bool):
+        return 0.0
+    if isinstance(value, (int, float)):
+        return max(float(value), 0.0)
+    if isinstance(value, str):
+        try:
+            return max(float(value.strip()), 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+    return 0.0
+
+
+def approval_margin_fields(scope):
+    """Campos (check, porcentaje) de config del margen para `scope`."""
+    return MARGIN_FIELDS.get(scope)
+
+
+def disabled_margin():
+    return {"enabled": False, "percent": 0.0}
 
 
 def super_approver_row(row):
@@ -96,6 +138,24 @@ class RealMasterSetupSource(object):
         frappe = self._frappe_module()
         return frappe.db.get_single_value(
             MASTER_SETUP_DOCTYPE, "documenteme_backend")
+
+    def approval_margin(self, scope=MARGIN_SCOPE_DOCUMENTEME):
+        """Configuracion del margen de error de aprobacion (check + %)."""
+        fields = approval_margin_fields(scope)
+        if not fields:
+            return disabled_margin()
+        frappe = self._frappe_module()
+        try:
+            enabled = frappe.db.get_single_value(
+                MASTER_SETUP_DOCTYPE, fields[0])
+            percent = frappe.db.get_single_value(
+                MASTER_SETUP_DOCTYPE, fields[1])
+        except Exception:
+            return disabled_margin()
+        return {
+            "enabled": flag_enabled(enabled),
+            "percent": percent_value(percent),
+        }
 
     def new_invoice_fetch_blocked(self):
         """True si la descarga de facturas documenteme esta bloqueada."""
@@ -143,7 +203,32 @@ class RealMasterSetupSource(object):
             )
         except Exception:
             return []
-        return [super_approver_row(row) for row in (rows or [])]
+        raw_rows = [super_approver_row(row) for row in (rows or [])]
+        return _expand_super_approver_rows(raw_rows, frappe)
+
+
+def _expand_super_approver_rows(raw_rows, frappe):
+    """Expande filas tipo Region a sus gerentes (las Admin quedan igual)."""
+    from qp_supplier_front.uses_cases.documenteme.super_approval import (
+        TYPE_REGION,
+        expand_super_approver_rows,
+        normalize_tipo,
+    )
+    region_rows = [
+        row for row in raw_rows
+        if normalize_tipo(row.get("tipo")) == TYPE_REGION
+        and (row.get("region") or "").strip()
+    ]
+    if not region_rows:
+        return raw_rows
+    from qp_supplier_front.infrastructure.adapters.region_source import (
+        RealRegionSource,
+    )
+    regions = [row.get("region") for row in region_rows]
+    managers = RealRegionSource(
+        frappe_module=frappe
+    ).managers_by_region(regions)
+    return expand_super_approver_rows(raw_rows, managers)
 
 
 def resolve_master_setup_source(data=None, frappe_module=None):

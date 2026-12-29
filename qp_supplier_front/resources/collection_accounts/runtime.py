@@ -47,11 +47,18 @@ def is_simulation_enabled():
 
 def _real_bundle():
     """Adaptadores reales: Frappe + middleware BC."""
+    from qp_supplier_front.infrastructure.adapters import receipt_claim_adapter
+
     base = _collection_invoice_base
     return {
         "data": None,
         "send_request_fn": base.send_purchase_invoice_request,
         "send_request_gp_fn": base.send_purchase_invoice_request_gp,
+        "receipt_bank_for_invoice_fn": receipt_claim_adapter.get_bank_for_invoice,
+        "claim_receipts_fn": receipt_claim_adapter.claim_receipts,
+        "release_receipts_fn": receipt_claim_adapter.release_receipts,
+        "has_claimed_receipts_fn": receipt_claim_adapter.has_claimed_receipts,
+        "claimed_invoice_numbers_fn": receipt_claim_adapter.claimed_invoice_numbers,
         "approve_callbacks": {
             "get_docs_fn": base.get_docs,
             "get_lines_fn": base.get_lines,
@@ -101,6 +108,16 @@ def _simulated_bundle():
         "data": data_facade.DataFacade(store=store),
         "send_request_fn": simulation.send_purchase_invoice_request,
         "send_request_gp_fn": simulation.send_purchase_invoice_request_gp,
+        "receipt_bank_for_invoice_fn": _bind(
+            references_memory.memory_get_receipt_bank_for_invoice),
+        "claim_receipts_fn": _bind(
+            references_memory.memory_claim_receipts),
+        "release_receipts_fn": _bind(
+            references_memory.memory_release_receipts),
+        "has_claimed_receipts_fn": _bind(
+            references_memory.memory_has_claimed_receipts),
+        "claimed_invoice_numbers_fn": _bind(
+            references_memory.memory_claimed_invoice_numbers),
         "approve_callbacks": {
             "get_docs_fn": _bind(collection_invoices_memory.memory_get_docs),
             "get_lines_fn": _bind(

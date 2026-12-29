@@ -16,6 +16,9 @@ sin data usa el real.
 from qp_supplier_front.uses_cases.documenteme.purchase_orders import (
     parse_purchase_orders,
 )
+from qp_supplier_front.uses_cases.documenteme.receipt_bank import (
+    DEFAULT_EPSILON,
+)
 from qp_supplier_front.uses_cases.documenteme.receipt_selection import (
     STATE_SUPER_APPROVAL,
     is_locked_for_user,
@@ -58,6 +61,7 @@ def enrich_document_detail(document, data=None, references=None,
     document["recepciones_detalle"] = []
     document["recepciones_detalle_por_oc"] = []
     document["hide_unselected_recibos"] = False
+    document["approval_tolerance"] = DEFAULT_EPSILON
 
     _enrich_alerts(document, data)
     _enrich_notification(document, data)
@@ -70,6 +74,9 @@ def enrich_document_detail(document, data=None, references=None,
     document["detail_limited"] = limited
     can_super = _resolve_can_super_approve(document, can_super_approve)
     if valid_orders:
+        margin_epsilon = _margin_epsilon(document, data)
+        if margin_epsilon is not None and margin_epsilon > DEFAULT_EPSILON:
+            document["approval_tolerance"] = margin_epsilon
         _enrich_purchase_orders(
             document, purchase_order_number, valid_orders, references, data,
             include_products=not limited)
@@ -85,8 +92,23 @@ def enrich_document_detail(document, data=None, references=None,
         if not limited:
             _enrich_price_mismatch(document, references, data)
         _update_status_if_fully_paid(
-            document, data, references=references, purchase_orders=valid_orders)
+            document, data, references=references, purchase_orders=valid_orders,
+            margin_epsilon=margin_epsilon)
     _enrich_detail_totals(document)
+
+
+def _margin_epsilon(document, data=None):
+    """Tolerancia extendida configurada para la factura (o None)."""
+    from qp_supplier_front.infrastructure.adapters.approval_margin_adapter import (
+        ApprovalMarginResolver,
+    )
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        MARGIN_SCOPE_DOCUMENTEME,
+    )
+    resolver = ApprovalMarginResolver(
+        scope=MARGIN_SCOPE_DOCUMENTEME, data=data, frappe_module=None
+    )
+    return resolver.epsilon_for(document)
 
 
 def _valid_orders(refs, document, purchase_order_number):
@@ -263,7 +285,7 @@ def _enrich_notification(document, data=None):
         "qp_SP_EventLog",
         filters={"parent": document.get("name")},
         fields=["event_code", "status", "response", "attempt_date",
-                "error_message"],
+                "first_attempt_date", "attempt_count", "error_message"],
     )
 
     doc_state = document.get("nvfac_esta")
@@ -704,7 +726,7 @@ def _enrich_receipts_detail(document, purchase_order_number, valid_orders=None,
 
 @automatic_timeline
 def _update_status_if_fully_paid(document, data=None, references=None,
-                                 purchase_orders=None):
+                                 purchase_orders=None, margin_epsilon=None):
     """Marca en "V" una factura cubierta por una combinacion exacta de
     recepciones no consumidas (banco). Lee el banco via el adaptador de
     referencias (in-memory en simulacion, frappe en real) y respeta los
@@ -751,7 +773,9 @@ def _update_status_if_fully_paid(document, data=None, references=None,
     ):
         return
 
-    if solve_receipt_bank(document_total, bank, DEFAULT_EPSILON) is None:
+    if solve_receipt_bank(
+            document_total, bank, DEFAULT_EPSILON,
+            fallback_epsilon=margin_epsilon) is None:
         return
 
     if data is None:

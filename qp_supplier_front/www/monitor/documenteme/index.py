@@ -12,15 +12,19 @@ from qp_supplier_front.services.enrich_document_list import enrich_document_list
 from qp_supplier_front.services.auto_approve_state import is_processing
 from qp_supplier_front.services.documenteme_access import (
     can_assign_bc_invoices,
+    can_close_external_documenteme,
     can_reassign_documenteme,
     can_see_all_documenteme,
     get_assigned_sync_lines_filters,
-    get_assigned_sync_line_names,
+    get_accessible_sync_line_names,
     is_configured_super_approver,
     is_sede_documenteme,
 )
 from qp_supplier_front.resources.documenteme import runtime
 from qp_supplier_front.services.flow_config import get_sync_backend
+from qp_supplier_front.uses_cases.documenteme.revert_creation import (
+    can_force_revert,
+)
 
 
 def _super_config_rows(bundle):
@@ -62,15 +66,17 @@ def get_context(context):
     # la factura queda sin asignacion y deja de verse para los roles
     # restringidos (Sede/Compras).
     context.can_see_all = can_see_all_documenteme(user_roles)
-    # Cerrar/reabrir externamente: solo Administrador Documenteme y
-    # Administrator (Administrador Sede/Compras quedan fuera).
-    context.can_external_close = context.can_see_all
+    # Cerrar/reabrir externamente: vision total o el rol complementario
+    # Cierre Externo Documenteme (no cambia la visibilidad).
+    context.can_external_close = can_close_external_documenteme(user_roles)
     # Revertir un rechazo que no viajo a documenteme: misma vision total que
     # el cierre externo (Administrador Documenteme / Administrator).
     context.can_revert_rejection = context.can_see_all
     # Revertir una creacion en BC (BCC -> E): misma vision total que el cierre
     # externo (Administrador Documenteme / Administrator).
     context.can_revert_creation = context.can_see_all
+    # Forzar la reversion aunque BC no confirme: solo rol Administrator.
+    context.can_force_revert_creation = can_force_revert(user_roles)
     context.documenteme_backend = get_sync_backend()
 
     bundle = runtime.resolve()
@@ -88,7 +94,7 @@ def get_context(context):
     filters = {}
     filters = get_assigned_sync_lines_filters(
         user_roles, frappe.session.user,
-        lambda user: get_assigned_sync_line_names(user, data=data),
+        lambda user: get_accessible_sync_line_names(user, data=data),
         filters,
     )
 

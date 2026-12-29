@@ -133,6 +133,25 @@ class TestCollectionFrontTemplates(unittest.TestCase):
         self.assertIn("REC1", html)
         self.assertIn(">+1<", html)
 
+    def test_banco_recibos_seleccionable_visible(self):
+        html = self._render_list([_row()])
+        self.assertIn('class="receipt-select', html)
+        self.assertNotIn("receipt-select-hidden", html)
+        self.assertIn('data-claimed="0"', html)
+        self.assertIn("receipt-selection-summary", html)
+        self.assertIn("receipt-apply", html)
+        self.assertIn("renderReceiptBankFor", html)
+        self.assertNotIn('<div style="display:none">', html)
+
+    def test_banco_recibos_definitivo_oculta_resumen(self):
+        row = _row()
+        row["hide_unselected_recibos"] = True
+        row["recepciones_detalle"][0]["selectable"] = False
+        html = self._render_list([row])
+        self.assertNotIn("receipt-selection-summary", html)
+        self.assertIn("receipt-select", html)
+        self.assertIn("disabled", html)
+
     def test_checkbox_bcc_respeta_permiso(self):
         row = _row()
         row["qp_status"] = "BCC"

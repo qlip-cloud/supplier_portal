@@ -224,6 +224,64 @@ def _get_references(data):
 
 
 @frappe.whitelist()
+def render_row(doc_name):
+    """Renderiza la fila (cabecera + detalle) de una sola factura collection.
+
+    Permite refrescar en el DOM solo la factura afectada (por ejemplo tras
+    aplicar/liberar recibos del banco) sin recargar toda la lista.
+    """
+    try:
+        if not doc_name:
+            response(400, "Falta el documento")
+            return
+
+        data = runtime.resolve().get("data")
+        rows = get_paginated_filtered(
+            0, PURCHASE_INVOICE, "registration_date",
+            {"name": doc_name, "qp_sync_flow": "COLLECTION"}, data=data,
+        )
+        row = next(
+            (item for item in (rows or []) if item.get("name") == doc_name),
+            None,
+        )
+        if not row:
+            response(404, "Factura no encontrada")
+            return
+
+        base.attach_supplier_info([row], data=data)
+        base.attach_notification_info([row], data=data)
+        base.attach_reception_info([row], data=data)
+        base.attach_assignment_info([row], data=data)
+        base.attach_document_info([row], data=data)
+        base.attach_comment_info([row], data=data)
+
+        role_flags = base.role_context(
+            frappe.get_roles(),
+            frappe.session.user == "Administrator",
+        )
+
+        template = frappe.render_template(
+            "qp_supplier_front/templates/list/purchase_invoice_collection/list.html",
+            {
+                "purchase_invoice_collection": [row],
+                "key": "purchase_invoice_collection",
+                "doctype": PURCHASE_INVOICE,
+                "is_documenteme_admin": _has_permission(),
+                "documenteme_backend": get_sync_backend(),
+                "can_reassign": role_flags["can_reassign"],
+                "can_assign_bc": role_flags["can_assign_bc"],
+                "can_see_all": role_flags["can_see_all"],
+                "is_administrator": role_flags["is_administrator"],
+            },
+        )
+        response(200, "", template)
+
+    except Exception as error:
+        frappe.db.rollback()
+        response(500, "Error al actualizar la factura: {}".format(str(error)))
+
+
+@frappe.whitelist()
 def render_detail(doc_name):
     """Detalle expandible de una factura de cuenta de cobro.
 

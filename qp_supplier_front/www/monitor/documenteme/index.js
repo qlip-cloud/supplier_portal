@@ -70,7 +70,10 @@ $(document).ready(function () {
         });
     });
 
-    $('tbody input[type="checkbox"]').prop("checked", false);
+    // Solo limpia la seleccion masiva de facturas: los checkboxes del banco
+    // de recepciones vienen marcados desde el servidor y deben conservar su
+    // estado (aplicados -> marcados).
+    $('tbody input[name="seleccion"]').prop("checked", false);
 
     $("#go-collections").on("click", function (event) {
         event.preventDefault();
@@ -1230,10 +1233,14 @@ $(document).ready(function () {
         var html = "";
         items.forEach(function (item) {
             var meta = notifMeta(item.status);
+            var attempts = parseInt(item.attempt_count, 10) || 1;
+            var attemptsHtml = attempts > 1
+                ? " <span style=\"font-size:11px;opacity:.85\">&middot; " + escapeHtml(String(attempts)) + " intentos</span>"
+                : "";
             html += "<span style=\"display:inline-flex;align-items:center;gap:4px;border:1px solid " + meta.color + ";color:" + meta.color + ";border-radius:4px;padding:2px 8px;font-size:12px;margin:0 6px 6px 0\">" +
                 "<span class=\"material-symbols-outlined\" style=\"font-size:14px\">" + meta.icon + "</span>" +
                 "<strong>" + escapeHtml(item.event_code) + "</strong> " +
-                escapeHtml(meta.label) +
+                escapeHtml(meta.label) + attemptsHtml +
                 " <span style=\"font-size:11px;opacity:.85\">" + formatTimelineDate(item.date) + "</span>" +
                 "</span>";
         });
@@ -1247,6 +1254,13 @@ $(document).ready(function () {
 
         (events || []).forEach(function (ev) {
             var meta = notifMeta(ev.status);
+            var attempts = parseInt(ev.attempt_count, 10) || 1;
+            var attemptsText = attempts > 1
+                ? " &middot; " + escapeHtml(String(attempts)) + " intentos"
+                : "";
+            var firstDate = (ev.first_attempt_date && ev.first_attempt_date !== ev.date)
+                ? " (desde " + formatTimelineDate(ev.first_attempt_date) + ")"
+                : "";
             items.push({
                 date: ev.date || "",
                 html: "<div class=\"notification-entry\">" +
@@ -1255,7 +1269,7 @@ $(document).ready(function () {
                     "</span>" +
                     "<div style=\"font-size:13px\">" +
                     "<div style=\"color:#333;font-weight:bold;font-size:12px;margin-bottom:2px\">Evento " + escapeHtml(ev.event_code) + " &mdash; <span style=\"color:" + meta.color + "\">" + escapeHtml(meta.label) + "</span></div>" +
-                    "<div style=\"color:#8a9099;font-size:11px\">" + formatTimelineDate(ev.date) + "</div>" +
+                    "<div style=\"color:#8a9099;font-size:11px\">" + formatTimelineDate(ev.date) + attemptsText + firstDate + "</div>" +
                     (ev.error_message
                         ? "<div style=\"color:" + meta.color + ";font-size:11px;word-break:break-word\">" + escapeHtml(ev.error_message) + "</div>"
                         : "") +
@@ -1637,8 +1651,9 @@ $(document).ready(function () {
 
     // =====================================================================
     // Revertir la creación en BC (BCC -> E). Ambos casos se revierten y la
-    // factura queda solo para aprobación/rechazo manual; si la creamos
-    // nosotros, el aviso a BC queda pendiente.
+    // factura queda solo para aprobación/rechazo manual. Si la creamos
+    // nosotros, BC debe confirmar la eliminación (2xx); error/404 bloquea
+    // salvo que un Administrator marque "Forzar".
     // =====================================================================
     var revertCreationTargetDoc = null;
     var revertCreationMode = null;
@@ -1662,6 +1677,8 @@ $(document).ready(function () {
         $("#revert-creation-batch-count").text("0");
         $("#revert-creation-preview").hide().empty();
         $("#revert-creation-bc-note").hide().text("");
+        $("#revert_creation_force").prop("checked", false);
+        $("#revert-creation-force-wrap").hide();
     }
 
     function openRevertCreationSingle($btn) {
@@ -1681,6 +1698,7 @@ $(document).ready(function () {
                 $("#revert-creation-bc-note")
                     .text(data.message || "")
                     .show();
+                $("#revert-creation-force-wrap").show();
             }
             $("#revert_creation_doc").val(docName);
             $("#revert-creation-invoice").text($btn.data("invoice") || "-");
@@ -1743,6 +1761,7 @@ $(document).ready(function () {
                 $("#revert-creation-bc-note")
                     .text(data.message || "")
                     .show();
+                $("#revert-creation-force-wrap").show();
             }
             $("#revert_creation_modal").modal("show");
         });
@@ -1768,6 +1787,10 @@ $(document).ready(function () {
         }
 
         var args = { motive: motive };
+        if ($("#revert_creation_force").length &&
+                $("#revert_creation_force").is(":checked")) {
+            args.force = 1;
+        }
         if (revertCreationTargetDoc) {
             args.doc_name = revertCreationTargetDoc;
         } else {
@@ -2232,7 +2255,7 @@ $(document).ready(function () {
             sum += parseFloat($(this).attr("data-amount")) || 0;
             count++;
         });
-        var epsilon = 0.01;
+        var epsilon = parseFloat($bank.attr("data-tolerance")) || 0.01;
         var classification;
         if (sum > stot + epsilon) {
             classification = "excede";
@@ -2268,9 +2291,16 @@ $(document).ready(function () {
         $badge.css("background-color", RECEIPT_CLASS_COLORS[state.classification] || "#6c757d");
         $badge.css("color", "#fff");
 
-        $bank.find(".receipt-apply").prop(
+        var claimedNames = claimedReceiptNames($bank);
+        var selectedNames = checkedReceiptNames($bank);
+        var hasApplied = claimedNames.length > 0;
+        var hasChanges = !sameReceiptSet(claimedNames, selectedNames);
+        var $apply = $bank.find(".receipt-apply");
+        $apply.text(hasApplied ? "Actualizar" : "Aplicar");
+        $apply.attr("title", hasApplied ? "Actualizar" : "Aplicar");
+        $apply.prop(
             "disabled",
-            state.count === 0
+            hasApplied ? !hasChanges : selectedNames.length === 0
         );
 
         // Completo: ya se cubre el total; bloquea marcar mas recibos.
@@ -2282,6 +2312,52 @@ $(document).ready(function () {
                 $chk.prop("disabled", false);
             }
         });
+    }
+
+    function claimedReceiptNames($bank) {
+        var names = [];
+        $bank.find(".receipt-item").each(function () {
+            var $item = $(this);
+            if (String($item.attr("data-claimed") || "") !== "1") {
+                return;
+            }
+            var $chk = $item.find(".receipt-select");
+            var name = $chk.length ? $chk.val() : $item.attr("data-name");
+            if (name) {
+                names.push(String(name));
+            }
+        });
+        return names;
+    }
+
+    function checkedReceiptNames($bank) {
+        var names = [];
+        $bank.find(".receipt-select:checked").each(function () {
+            names.push(String($(this).val()));
+        });
+        return names;
+    }
+
+    function sameReceiptSet(left, right) {
+        var a = {};
+        var b = {};
+        (left || []).forEach(function (name) {
+            a[String(name)] = true;
+        });
+        (right || []).forEach(function (name) {
+            b[String(name)] = true;
+        });
+        var leftKeys = Object.keys(a);
+        var rightKeys = Object.keys(b);
+        if (leftKeys.length !== rightKeys.length) {
+            return false;
+        }
+        for (var i = 0; i < leftKeys.length; i++) {
+            if (!b[leftKeys[i]]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     function initReceiptBanks() {
@@ -2307,18 +2383,49 @@ $(document).ready(function () {
         var $bank = $(this).closest(".receipt-bank");
         var docName = $bank.attr("data-doc");
         var state = receiptBankState($bank);
-        var receiptNames = [];
-        $bank.find(".receipt-select:checked").each(function () {
-            receiptNames.push($(this).val());
-        });
+        var claimedNames = claimedReceiptNames($bank);
+        var receiptNames = checkedReceiptNames($bank);
+        var hasApplied = claimedNames.length > 0;
+        var hasChanges = !sameReceiptSet(claimedNames, receiptNames);
 
-        if (receiptNames.length === 0) {
+        if (hasApplied && !hasChanges) {
+            return;
+        }
+        if (!hasApplied && receiptNames.length === 0) {
             frappe.msgprint("Seleccione al menos un recibo para aplicar.");
             return;
         }
 
+        var released = [];
+        var added = [];
+        claimedNames.forEach(function (name) {
+            if (receiptNames.indexOf(name) === -1) {
+                released.push(name);
+            }
+        });
+        receiptNames.forEach(function (name) {
+            if (claimedNames.indexOf(name) === -1) {
+                added.push(name);
+            }
+        });
+
         var msg;
-        if (state.classification === "completo") {
+        if (hasApplied) {
+            if (receiptNames.length === 0) {
+                msg = "Se liberar\u00e1n los recibos aplicados a la factura. " +
+                    "\u00bfDesea continuar?";
+            } else {
+                var parts = [];
+                if (released.length) {
+                    parts.push("se liberar\u00e1n " + released.length + " recibo(s)");
+                }
+                if (added.length) {
+                    parts.push("se aplicar\u00e1n " + added.length + " recibo(s)");
+                }
+                msg = "Se actualizar\u00e1n los recibos aplicados a la factura (" +
+                    parts.join(" y ") + "). \u00bfDesea continuar?";
+            }
+        } else if (state.classification === "completo") {
             msg = "Al confirmar se aplicar\u00e1n " + state.count +
                 " recibo(s) a la factura (quedar\u00e1n vinculados). \u00bfDesea continuar?";
         } else if (state.classification === "excede") {

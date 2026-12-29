@@ -27,6 +27,17 @@
                     <label for="revert_creation_motive">Indique el motivo *</label>
                     <textarea class="form-control" id="revert_creation_motive" rows="3"></textarea>
                 </div>
+                {% if can_force_revert_creation %}
+                <div class="form-group" id="revert-creation-force-wrap" style="display:none">
+                    <label style="font-weight:normal;font-size:12px">
+                        <input type="checkbox" id="revert_creation_force" style="vertical-align:middle;margin-right:4px">
+                        Forzar la reversión aunque BC no confirme la eliminación
+                    </label>
+                    <small class="text-muted" style="display:block;font-size:11px">
+                        Solo se usa si BC responde error o 404. La factura quedará revertida localmente.
+                    </small>
+                </div>
+                {% endif %}
                 <input type="hidden" id="revert_creation_doc">
             </div>
             <div class="modal-footer">
