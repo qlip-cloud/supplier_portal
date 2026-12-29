@@ -17,6 +17,7 @@ from qp_supplier_front.simulation.references_memory import (
     memory_get_headquarter,
     memory_get_receipt_bank,
     memory_po_exists,
+    memory_release_receipts,
     memory_resolve_rule,
 )
 from qp_supplier_front.uses_cases.collection_invoices import mapping, naming
@@ -591,6 +592,19 @@ def memory_mark_duplicate_registered(store, doc, error, now, backend="BC"):
 
 def memory_reject(store, doc_names, motive, is_invoice_error=False):
     for name in (doc_names or []):
+        row = store.get(PURCHASE_INVOICE, name) or {}
+        purchase_order = row.get("purchase_order_id")
+        invoice_number = row.get("nvfac_nume") or name
+        if purchase_order and invoice_number:
+            bank = memory_get_receipt_bank(store, purchase_order) or []
+            claimed = [
+                receipt.get("name") for receipt in bank
+                if receipt.get("qp_invoice") == invoice_number
+            ]
+            if claimed:
+                memory_release_receipts(
+                    store, {"nvfac_nume": invoice_number}, claimed
+                )
         _set_fields(store, PURCHASE_INVOICE, name, {
             "qp_status": "R",
             "qp_motive": motive or "",

@@ -42,6 +42,7 @@ def approve_collection_invoices(
     build_invoice_fn=None,
     epsilon=DEFAULT_EPSILON,
     margin_fn=None,
+    selected_receipts=None,
 ):
     """Aprueba en lote las facturas de cuentas de cobro contra BC.
 
@@ -80,4 +81,5 @@ def approve_collection_invoices(
         build_invoice_fn=build_invoice_fn,
         epsilon=epsilon,
         margin_fn=margin_fn,
+        selected_receipts=selected_receipts,
     )

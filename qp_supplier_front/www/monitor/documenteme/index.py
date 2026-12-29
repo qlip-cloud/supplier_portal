@@ -12,6 +12,7 @@ from qp_supplier_front.services.enrich_document_list import enrich_document_list
 from qp_supplier_front.services.auto_approve_state import is_processing
 from qp_supplier_front.services.documenteme_access import (
     can_assign_bc_invoices,
+    can_close_external_documenteme,
     can_reassign_documenteme,
     can_see_all_documenteme,
     get_assigned_sync_lines_filters,
@@ -65,9 +66,9 @@ def get_context(context):
     # la factura queda sin asignacion y deja de verse para los roles
     # restringidos (Sede/Compras).
     context.can_see_all = can_see_all_documenteme(user_roles)
-    # Cerrar/reabrir externamente: solo Administrador Documenteme y
-    # Administrator (Administrador Sede/Compras quedan fuera).
-    context.can_external_close = context.can_see_all
+    # Cerrar/reabrir externamente: vision total o el rol complementario
+    # Cierre Externo Documenteme (no cambia la visibilidad).
+    context.can_external_close = can_close_external_documenteme(user_roles)
     # Revertir un rechazo que no viajo a documenteme: misma vision total que
     # el cierre externo (Administrador Documenteme / Administrator).
     context.can_revert_rejection = context.can_see_all
