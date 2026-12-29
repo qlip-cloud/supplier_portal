@@ -63,6 +63,7 @@ def _real_bundle():
         "approve_send_gp_fn": _approve_base.send_purchase_invoice_request_gp,
         "super_approvers_fn": _approve_base.get_super_approvers,
         "mark_pending_super_fn": _approve_base.mark_pending_super,
+        "get_invoice_regions_fn": _approve_base.get_invoice_regions,
         "event_http_fn": auto_reject.raw_http,
         "company_tax_id_fn": documenteme_http_adapter.get_company_tax_id,
         "event_endpoint_fn": documenteme_http_adapter.get_event_endpoint,
@@ -121,8 +122,11 @@ def _simulated_bundle():
     from qp_supplier_front.simulation import references_memory
     from qp_supplier_front.simulation import session
 
+    from qp_supplier_front.services import invoice_regions
+
     fixtures = simulation.load_fixtures()
     store = session.store()
+    facade = data_facade.DataFacade(store=store)
 
     def _bind(fn):
         def wrapped(*args, **kwargs):
@@ -141,11 +145,14 @@ def _simulated_bundle():
             documents_memory.memory_get_super_approvers),
         "mark_pending_super_fn": _bind(
             documents_memory.memory_mark_pending_super),
+        "get_invoice_regions_fn": lambda doc: (
+            invoice_regions.resolve_invoice_regions(doc, data=facade)
+        ),
         "event_http_fn": simulation.http_event,
         "company_tax_id_fn": simulation.get_company_tax_id,
         "event_endpoint_fn": simulation.get_event_endpoint,
         "on_batch_approved_fn": _apply_simulated_confirmation,
-        "data": data_facade.DataFacade(store=store),
+        "data": facade,
         "receipt_bank_for_invoice_fn": _bind(
             references_memory.memory_get_receipt_bank_for_invoice),
         "claim_receipts_fn": _bind(references_memory.memory_claim_receipts),

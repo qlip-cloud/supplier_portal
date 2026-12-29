@@ -72,6 +72,7 @@ class TestCollectionScenarioInMemory(unittest.TestCase):
         result = mem.memory_create_collection_account(
             self.store, "PO-CA-0001", 200000,
             docs="/files/factura-collection.pdf",
+            nvfac_nume="FAC-COL-0001",
         )
         self.assertIsNone(result.get("error"))
         pi = result["purchase_invoice"]
@@ -110,7 +111,7 @@ class TestCollectionScenarioInMemory(unittest.TestCase):
         # Nueva cuenta sobre PO-CA-0001 por 300k: el banco (200k/400k/400k) no
         # tiene combinacion exacta -> E asignada, sin error urgente.
         result = mem.memory_create_collection_account(
-            self.store, "PO-CA-0001", 300000
+            self.store, "PO-CA-0001", 300000, nvfac_nume="FAC-COL-0002"
         )
         self.assertIsNone(result.get("error"))
         pi = result["purchase_invoice"]

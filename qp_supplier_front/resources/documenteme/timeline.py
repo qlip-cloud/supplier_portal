@@ -130,6 +130,7 @@ def _parse_doc_names(doc_names):
 def _accessible_doc_names(data, doc_names):
     """Facturas del lote que existen y son visibles para el usuario."""
     from qp_supplier_front.services.documenteme_access import (
+        get_accessible_sync_line_names,
         get_assigned_sync_line_names,
         get_assigned_sync_lines_filters,
     )
@@ -137,7 +138,7 @@ def _accessible_doc_names(data, doc_names):
     filters = get_assigned_sync_lines_filters(
         frappe.get_roles(),
         frappe.session.user,
-        lambda user: get_assigned_sync_line_names(user, data=data),
+        lambda user: get_accessible_sync_line_names(user, data=data),
         {"name": ["in", doc_names]},
     )
     rows = _read(data, DOCUMENT_DETAIL, filters, ["name"])
@@ -396,7 +397,7 @@ def get_notifications(doc_name):
             DOCUMENT_EVENT_LOG,
             filters={"parent": doc_name},
             fields=["event_code", "status", "response", "attempt_date",
-                    "error_message"],
+                    "first_attempt_date", "attempt_count", "error_message"],
             order_by="attempt_date asc",
         )
         alerts = _read(

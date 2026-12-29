@@ -31,6 +31,8 @@ MODULE_DOCTYPES = (
     "qp_SP_Devolution",
     "qp_SP_DeliveryType",
     "qp_SP_DeliveryItem",
+    "qp_SP_Region",
+    "qp_SP_RegionUser",
 )
 
 
@@ -104,6 +106,13 @@ class _Real(object):
             RealMasterSetupSource,
         )
         return RealMasterSetupSource(frappe_module=self._frappe)
+
+    @property
+    def region_source(self):
+        from qp_supplier_front.infrastructure.adapters.region_source import (
+            RealRegionSource,
+        )
+        return RealRegionSource(frappe_module=self._frappe)
 
     @property
     def timeline(self):
@@ -279,6 +288,13 @@ class _Memory(object):
         return MemoryMasterSetupSource(self._store)
 
     @property
+    def region_source(self):
+        from qp_supplier_front.simulation.region_source import (
+            MemoryRegionSource,
+        )
+        return MemoryRegionSource(self._store)
+
+    @property
     def timeline(self):
         from qp_supplier_front.simulation.timeline_memory import (
             MemoryTimelineAdapter,
@@ -355,6 +371,10 @@ class DataFacade(object):
     @property
     def master_setup(self):
         return self._impl.master_setup
+
+    @property
+    def region_source(self):
+        return self._impl.region_source
 
     @property
     def timeline(self):

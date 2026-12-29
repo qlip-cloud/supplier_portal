@@ -80,6 +80,23 @@ def _has_permission(user_roles):
     return has_allowed_role(user_roles, ALLOWED_ROLES)
 
 
+def _documenteme_margin_resolver(components=None):
+    """Resolver del margen configurable (documenteme) para este runtime."""
+    from qp_supplier_front.infrastructure.adapters.approval_margin_adapter import (
+        ApprovalMarginResolver,
+    )
+    from qp_supplier_front.infrastructure.adapters.master_setup_source import (
+        MARGIN_SCOPE_DOCUMENTEME,
+    )
+
+    comp = components or runtime.resolve()
+    return ApprovalMarginResolver(
+        scope=MARGIN_SCOPE_DOCUMENTEME,
+        data=comp.get("data"),
+        frappe_module=frappe,
+    )
+
+
 def _session_user():
     try:
         return frappe.session.user
@@ -1465,6 +1482,14 @@ def get_super_approvers():
     return RealMasterSetupSource(frappe_module=frappe).super_approvers()
 
 
+def get_invoice_regions(doc):
+    """Regiones de la factura segun sus OC -> sede -> region (modo real)."""
+    from qp_supplier_front.services.invoice_regions import (
+        resolve_invoice_regions,
+    )
+    return resolve_invoice_regions(doc or {})
+
+
 def _assign_supervisors(doc, supervisors):
     sync_line = doc.get("document_sync_line") or doc.get("nvfac_nume")
     if not sync_line or not supervisors:
@@ -1891,6 +1916,7 @@ def send_purchase_invoice_request_gp(endpoint_code, payload):
 def approve_documents_core(doc_names, send_request_fn=None, force=False,
                            selected_receipts=None, backend="BC"):
     components = runtime.resolve()
+    margin_resolver = _documenteme_margin_resolver(components)
     if send_request_fn is None:
         if backend == "GP":
             send_request_fn = components.get("approve_send_gp_fn") \
@@ -1908,6 +1934,12 @@ def approve_documents_core(doc_names, send_request_fn=None, force=False,
         components.get("mark_pending_super_fn")
         or cb.get("mark_pending_super_fn")
     )
+    get_invoice_regions_fn = (
+        components.get("get_invoice_regions_fn")
+        or cb.get("get_invoice_regions_fn")
+    )
+    if get_invoice_regions_fn is None and data is None:
+        get_invoice_regions_fn = get_invoice_regions
     current_user = cb.get("current_user_fn", _session_user)()
     is_service_supplier_fn = None
     resolve_supplier_rule_fn = None
@@ -2005,6 +2037,8 @@ def approve_documents_core(doc_names, send_request_fn=None, force=False,
         super_approvers_fn=super_approvers_fn,
         mark_pending_super_fn=mark_pending_super_fn,
         current_user=current_user,
+        margin_fn=margin_resolver.epsilon_for,
+        get_invoice_regions_fn=get_invoice_regions_fn,
     )
 
     on_batch_approved = components["on_batch_approved_fn"]
@@ -2116,6 +2150,7 @@ def collect_document_violations(doc_names, backend="BC"):
     En simulacion usa el bundle de memoria (get_docs/exceso).
     """
     components = runtime.resolve()
+    margin_resolver = _documenteme_margin_resolver(components)
     cb = components.get("approve_callbacks") or {}
     data = components.get("data")
     get_docs_fn = cb.get("get_docs_fn", get_docs)
@@ -2145,6 +2180,7 @@ def collect_document_violations(doc_names, backend="BC"):
         po_supplier_match_fn=po_supplier_match_fn,
         is_home_delivery_fn=is_home_delivery_fn,
         cash_without_po_blocks=(backend != "GP"),
+        margin_fn=margin_resolver.epsilon_for,
     )
     by_nume = {v.get("nvfac_nume"): v for v in violations}
 
@@ -2167,6 +2203,7 @@ def collect_document_violations(doc_names, backend="BC"):
         is_service_supplier_fn=is_service_supplier_fn,
         po_supplier_match_fn=po_supplier_match_fn,
         is_home_delivery_fn=is_home_delivery_fn,
+        margin_fn=margin_resolver.epsilon_for,
     )
     for entry in selection_violations:
         _merge(entry)

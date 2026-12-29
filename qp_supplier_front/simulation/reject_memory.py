@@ -56,35 +56,33 @@ def _append_event(store, doc_name, event_code, payload, response, status):
     from datetime import datetime
 
     from qp_supplier_front.uses_cases.documenteme.event_logs import (
+        build_event_log_entry,
         event_is_success,
-        plan_event_log,
+        is_already_applied,
+    )
+    from qp_supplier_front.uses_cases.documenteme.event_notifier import (
+        _get_error_message,
     )
 
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    serialized = (
-        json.dumps(response) if not isinstance(response, str) else response
-    )
     existing = store.query(
         "qp_SP_EventLog",
         filters={"parent": doc_name, "event_code": event_code},
     )
-    if plan_event_log(existing, event_is_success(response, status)) == "update":
-        store.update("qp_SP_EventLog", existing[-1]["name"], {
-            "status": status,
-            "response": serialized,
-            "error_message": "",
-            "attempt_date": now,
-        })
+    new_is_success = event_is_success(response, status)
+    already_applied = is_already_applied(response)
+    error_message = (
+        "" if (new_is_success and not already_applied)
+        else _get_error_message(response)
+    )
+    action, values = build_event_log_entry(
+        existing, event_code, payload, response, status, now, error_message
+    )
+    if action == "update":
+        store.update("qp_SP_EventLog", existing[-1]["name"], values)
         return
-    store.insert("qp_SP_EventLog", {
-        "parent": doc_name,
-        "event_code": event_code,
-        "payload": json.dumps(payload),
-        "response": serialized,
-        "status": status,
-        "error_message": "",
-        "attempt_date": now,
-    })
+    values["parent"] = doc_name
+    store.insert("qp_SP_EventLog", values)
 
 
 def _alert(store, doc_name, message, alert_type="Alerta"):
