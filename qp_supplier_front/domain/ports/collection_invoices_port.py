@@ -20,9 +20,13 @@ decide que implementacion inyecta.
 
 Creacion de cuenta de cobro / factura:
     create_collection_account(store|None, purchase_order, amount_to_invoice,
-                              observations, docs) -> {name, purchase_invoice}
+                              observations, docs, nvfac_nume) -> {name, purchase_invoice}
     create_purchase_invoice(store|None, collection_account_row) -> pi_name
     evaluate_purchase_invoice(store|None, pi_name) -> {"ok", "warnings"}
+
+    nvfac_nume es el numero de factura del proveedor (obligatorio). El name
+    de la cuenta se compone con el NIT + numero de factura para no colisionar
+    entre proveedores; la factura de compra hereda el numero en nvfac_nume.
 
 Aprobacion / rechazo (usa el nucleo puro de documenteme approve_documents):
     get_docs(store|None, doc_names) -> [document_dict]

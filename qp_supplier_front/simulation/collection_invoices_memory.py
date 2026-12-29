@@ -19,7 +19,7 @@ from qp_supplier_front.simulation.references_memory import (
     memory_po_exists,
     memory_resolve_rule,
 )
-from qp_supplier_front.uses_cases.collection_invoices import mapping
+from qp_supplier_front.uses_cases.collection_invoices import mapping, naming
 from qp_supplier_front.uses_cases.documenteme.auto_assign import (
     auto_assign as auto_assign_core,
     is_inventariable_oc_type,
@@ -142,9 +142,20 @@ def memory_get_first_po_item(store, purchase_order):
     return rows[0].get("item_code")
 
 
+def _supplier_nit(store, supplier_id):
+    supplier_id = supplier_id or ""
+    supplier = store.get("Supplier", supplier_id) or {}
+    return (supplier.get("tax_id") or supplier_id).strip()
+
+
 def memory_create_collection_account(store, purchase_order, amount_to_invoice,
-                                     observations=None, docs=None):
-    """Crea la cuenta de cobro y la factura asociada en memoria."""
+                                     observations=None, docs=None,
+                                     nvfac_nume=None):
+    """Crea la cuenta de cobro y la factura asociada en memoria.
+
+    El name de la cuenta es la clave unica NIT:numero de factura; el numero
+    de factura se guarda en nvfac_nume y lo hereda la factura de compra.
+    """
     po = memory_get_po(store, purchase_order)
     if not po:
         return {"error": "La orden de compra no existe."}
@@ -155,11 +166,25 @@ def memory_create_collection_account(store, purchase_order, amount_to_invoice,
     if amount_to_invoice > available_amount:
         return {"error": "El monto a facturar supera el valor disponible."}
 
+    invoice_number = naming.normalize_invoice_number(nvfac_nume)
+    if not invoice_number:
+        return {"error": "El número de factura es obligatorio."}
+
+    account_name = naming.build_collection_account_name(
+        _supplier_nit(store, po.get("supplier")), invoice_number
+    )
+    if store.exists(COLLECTION_ACCOUNT, account_name):
+        return {
+            "error": "Ya existe una cuenta de cobro con ese número de factura para el proveedor."
+        }
+
     creation_date = _now_date()
     ca_row = {
+        "name": account_name,
         "supplier_id": po.get("supplier"),
         "supplier": po.get("supplier"),
         "purchase_order": purchase_order,
+        "nvfac_nume": invoice_number,
         "total_due": total_due,
         "available_amount": available_amount,
         "amount_payable": amount_to_invoice,
@@ -168,11 +193,12 @@ def memory_create_collection_account(store, purchase_order, amount_to_invoice,
         "status": "Borrador",
         "creation_date": creation_date,
     }
-    ca_name = store.insert(COLLECTION_ACCOUNT, ca_row)
+    ca_name = store.insert(COLLECTION_ACCOUNT, ca_row, name=account_name)
 
     pi_name = memory_create_purchase_invoice(store, ca_name)
     return {
         "name": ca_name,
+        "nvfac_nume": invoice_number,
         "available_amount": available_amount,
         "amount_payable": amount_to_invoice,
         "purchase_invoice": pi_name,
@@ -185,6 +211,7 @@ def memory_create_purchase_invoice(store, collection_account_name):
     ca = store.get(COLLECTION_ACCOUNT, collection_account_name) or {}
     po = memory_get_po(store, ca.get("purchase_order")) or {}
     amount_payable = float(ca.get("amount_payable") or 0)
+    invoice_number = naming.normalize_invoice_number(ca.get("nvfac_nume"))
     now = _now_str()
 
     pi_row = {
@@ -196,7 +223,7 @@ def memory_create_purchase_invoice(store, collection_account_name):
         "purchase_order_id": ca.get("purchase_order"),
         "nvpro_ndoc": ca.get("supplier_id"),
         "nvfac_fech": ca.get("creation_date"),
-        "nvfac_nume": "",
+        "nvfac_nume": invoice_number,
         "nvfac_cufe": "",
         "nvfac_conv": "2",
         "currency": po.get("currency") or "COP",
@@ -209,7 +236,8 @@ def memory_create_purchase_invoice(store, collection_account_name):
         "modified": now,
     }
     pi_name = store.insert(PURCHASE_INVOICE, pi_row)
-    store.set_value(PURCHASE_INVOICE, pi_name, "nvfac_nume", pi_name)
+    if not invoice_number:
+        store.set_value(PURCHASE_INVOICE, pi_name, "nvfac_nume", pi_name)
     store.set_value(
         COLLECTION_ACCOUNT, collection_account_name, "purchase_invoice", pi_name
     )
@@ -298,7 +326,10 @@ def _pi_candidates(store, doc_names=None):
             continue
         candidates.append({
             "name": row.get("name"),
-            "nvfac_nume": row.get("nvfac_nume") or row.get("name"),
+            # El core compartido usa "nvfac_nume" como identidad de la factura;
+            # en collection debe seguir siendo el name de la PI (el numero de
+            # factura del proveedor puede repetirse entre proveedores).
+            "nvfac_nume": row.get("name"),
             "nvfac_orde": row.get("purchase_order_id"),
             "nvfac_totp": row.get("total") or 0,
             "nvfac_stot": row.get("subtotal") or 0,
