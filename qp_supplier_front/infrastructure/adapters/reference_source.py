@@ -62,6 +62,22 @@ class RealReferenceSource(object):
             for row in rows if row.get("name")
         )
 
+    def headquarter_titles(self, codes):
+        """Nombre (title) de cada sede: {codigo_sede: titulo}."""
+        frappe = _frappe()
+        wanted = [code for code in (codes or []) if code]
+        if not wanted:
+            return {}
+        rows = frappe.get_all(
+            "qp_md_headquarter",
+            filters={"code": ["in", wanted]},
+            fields=["code", "title"],
+        ) or []
+        return dict(
+            (row.get("code"), (row.get("title") or "").strip())
+            for row in rows if row.get("code")
+        )
+
     def po_items_many(self, purchase_orders):
         """Items de varias OC en una sola consulta: {oc: [items]}."""
         frappe = _frappe()

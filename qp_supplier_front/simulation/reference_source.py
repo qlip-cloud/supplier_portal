@@ -55,6 +55,21 @@ class MemoryReferenceSource(object):
             for row in rows if row.get("name")
         )
 
+    def headquarter_titles(self, codes):
+        store = self._store
+        wanted = [code for code in (codes or []) if code]
+        if not wanted:
+            return {}
+        rows = store.query(
+            "qp_md_headquarter",
+            filters={"code": ["in", wanted]},
+            fields=["code", "title"],
+        ) or []
+        return dict(
+            (row.get("code"), (row.get("title") or "").strip())
+            for row in rows if row.get("code")
+        )
+
     def po_items_many(self, purchase_orders):
         store = self._store
         orders = [order for order in (purchase_orders or []) if order]
