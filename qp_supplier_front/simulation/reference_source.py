@@ -40,6 +40,21 @@ class MemoryReferenceSource(object):
             fields=["item_code", "uom", "qty", "qp_unit_cost", "qp_extd_cost"],
         )
 
+    def po_headquarters(self, purchase_orders):
+        store = self._store
+        orders = [order for order in (purchase_orders or []) if order]
+        if not orders:
+            return {}
+        rows = store.query(
+            "qp_SP_PurchaseOrder",
+            filters={"name": ["in", orders]},
+            fields=["name", "qp_headquarter"],
+        ) or []
+        return dict(
+            (row.get("name"), (row.get("qp_headquarter") or "").strip())
+            for row in rows if row.get("name")
+        )
+
     def po_items_many(self, purchase_orders):
         store = self._store
         orders = [order for order in (purchase_orders or []) if order]

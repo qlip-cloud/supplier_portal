@@ -240,6 +240,22 @@ class TestDetailTemplates(unittest.TestCase):
         self.assertIn("oc-products-group", html)
         self.assertIn("receipt-select", html)
 
+    def test_detalle_oc_muestra_sede_alineada_a_la_derecha(self):
+        row = _row(False)
+        row["ordenes_compra_detalle"][0]["sede"] = "102"
+        html = self._render_row(False, row=row)
+        self.assertIn("OC: OC001", html)
+        self.assertIn("Sede: 102", html)
+        self.assertIn("justify-content:space-between", html)
+
+    def test_detalle_oc_sin_sede_muestra_sin_registro(self):
+        row = _row(False)
+        for group in row["ordenes_compra_detalle"]:
+            group["sede"] = ""
+        html = self._render_row(False, row=row)
+        self.assertIn("Sede: Sin datos", html)
+        self.assertNotIn("Sede: 101", html)
+
     def test_recepcion_aplicada_expone_data_claimed(self):
         row = _row(False)
         claimed = dict(_receipt("REC1", "OC001"))

@@ -105,7 +105,8 @@ class TestEnrichDocumentDetail(unittest.TestCase):
         }
 
     def _mock_frappe(self, po_exists=True, po_items=None, receipts=None, alerts=None,
-                     receipt_items=None, supplier="SUP-A", po_belongs=None):
+                     receipt_items=None, supplier="SUP-A", po_belongs=None,
+                     purchase_orders=None):
         frappe_mock = MagicMock()
         if po_belongs is None:
             po_belongs = po_exists
@@ -137,6 +138,20 @@ class TestEnrichDocumentDetail(unittest.TestCase):
                 return [supplier] if supplier else []
             if doctype == "Purchase Order Item":
                 return po_items
+            if doctype == "Purchase Order":
+                rows = list(purchase_orders or [])
+                order_filter = (filters or {}).get("name")
+                if (isinstance(order_filter, (list, tuple))
+                        and len(order_filter) == 2
+                        and order_filter[0] == "in"):
+                    rows = [
+                        row for row in rows
+                        if row.get("name") in order_filter[1]
+                    ]
+                pluck = kwargs.get("pluck")
+                if pluck:
+                    return [row.get(pluck) for row in rows]
+                return rows
             if doctype == "Purchase Receipt":
                 return receipts
             if doctype == "Purchase Receipt Item":
@@ -163,6 +178,43 @@ class TestEnrichDocumentDetail(unittest.TestCase):
         self.assertEqual(document["productos_orden_compra"][0]["codigo"], "SH00086")
         self.assertEqual(document["recepciones"], ["REC1"])
         self.assertEqual(document["productos_recepcion"][0]["valor_total"], 1000)
+
+    def test_sede_de_la_oc_se_expone_en_el_detalle(self):
+        frappe_mock = self._mock_frappe(
+            purchase_orders=[{"name": "OC111", "qp_headquarter": "102"}],
+        )
+        document = self._make_document(nvfac_orde="OC111")
+        self._run(document, frappe_mock)
+
+        self.assertEqual(
+            document["ordenes_compra_detalle"][0]["sede"], "102")
+
+    def test_cada_oc_conserva_su_sede_en_el_detalle(self):
+        frappe_mock = self._mock_frappe(
+            purchase_orders=[
+                {"name": "OC111", "qp_headquarter": "102"},
+                {"name": "OC222", "qp_headquarter": "134"},
+                {"name": "OC333", "qp_headquarter": "102"},
+                {"name": "OC444", "qp_headquarter": "  "},
+            ],
+        )
+        document = self._make_document(
+            nvfac_orde="OC111, OC222, OC333, OC444")
+        self._run(document, frappe_mock)
+
+        self.assertEqual(
+            [group["sede"] for group in document["ordenes_compra_detalle"]],
+            ["102", "134", "102", ""])
+
+    def test_oc_sin_sede_deja_sede_vacia(self):
+        frappe_mock = self._mock_frappe(
+            purchase_orders=[{"name": "OC111", "qp_headquarter": ""}],
+        )
+        document = self._make_document(nvfac_orde="OC111")
+        self._run(document, frappe_mock)
+
+        self.assertEqual(
+            document["ordenes_compra_detalle"][0]["sede"], "")
 
     def test_con_alertas_abiertas_muestra_tooltip(self):
         frappe_mock = self._mock_frappe(alerts=[
