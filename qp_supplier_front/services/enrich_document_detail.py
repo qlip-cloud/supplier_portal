@@ -357,6 +357,7 @@ def _enrich_purchase_orders(document, purchase_order_number, valid_orders=None,
         else parse_purchase_orders(purchase_order_number)
     )
 
+    headquarters = _po_headquarters_by_order(refs, orders)
     detail = []
     combined = []
     if include_products:
@@ -364,13 +365,35 @@ def _enrich_purchase_orders(document, purchase_order_number, valid_orders=None,
         for order in orders:
             products = build_po_products(items_by_order.get(order) or [])
             combined += products
-            detail.append({"numero": order, "productos": products})
+            detail.append({
+                "numero": order,
+                "sede": _sede_for_order(headquarters, order),
+                "productos": products,
+            })
     else:
-        detail = [{"numero": order, "productos": []} for order in orders]
+        detail = [{
+            "numero": order,
+            "sede": _sede_for_order(headquarters, order),
+            "productos": [],
+        } for order in orders]
 
     document["ordenes_compra"] = orders
     document["ordenes_compra_detalle"] = detail
     document["productos_orden_compra"] = combined
+
+
+def _po_headquarters_by_order(refs, orders):
+    fetch = getattr(refs, "po_headquarters", None)
+    if fetch is None or not orders:
+        return {}
+    try:
+        return fetch(orders) or {}
+    except Exception:
+        return {}
+
+
+def _sede_for_order(headquarters, order):
+    return ((headquarters or {}).get(order) or "").strip()
 
 
 def _po_items_by_order(refs, orders):
