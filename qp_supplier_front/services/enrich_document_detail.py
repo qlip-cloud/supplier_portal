@@ -358,6 +358,7 @@ def _enrich_purchase_orders(document, purchase_order_number, valid_orders=None,
     )
 
     headquarters = _po_headquarters_by_order(refs, orders)
+    titles = _po_headquarter_titles(refs, orders, headquarters)
     detail = []
     combined = []
     if include_products:
@@ -365,17 +366,13 @@ def _enrich_purchase_orders(document, purchase_order_number, valid_orders=None,
         for order in orders:
             products = build_po_products(items_by_order.get(order) or [])
             combined += products
-            detail.append({
-                "numero": order,
-                "sede": _sede_for_order(headquarters, order),
-                "productos": products,
-            })
+            detail.append(
+                _oc_detail_entry(order, headquarters, titles, products))
     else:
-        detail = [{
-            "numero": order,
-            "sede": _sede_for_order(headquarters, order),
-            "productos": [],
-        } for order in orders]
+        detail = [
+            _oc_detail_entry(order, headquarters, titles, [])
+            for order in orders
+        ]
 
     document["ordenes_compra"] = orders
     document["ordenes_compra_detalle"] = detail
@@ -392,8 +389,33 @@ def _po_headquarters_by_order(refs, orders):
         return {}
 
 
+def _po_headquarter_titles(refs, orders, headquarters):
+    fetch = getattr(refs, "headquarter_titles", None)
+    codes = []
+    for order in (orders or []):
+        code = _sede_for_order(headquarters, order)
+        if code and code not in codes:
+            codes.append(code)
+    if fetch is None or not codes:
+        return {}
+    try:
+        return fetch(codes) or {}
+    except Exception:
+        return {}
+
+
 def _sede_for_order(headquarters, order):
     return ((headquarters or {}).get(order) or "").strip()
+
+
+def _oc_detail_entry(order, headquarters, titles, products):
+    sede = _sede_for_order(headquarters, order)
+    return {
+        "numero": order,
+        "sede": sede,
+        "sede_nombre": (titles or {}).get(sede, ""),
+        "productos": products,
+    }
 
 
 def _po_items_by_order(refs, orders):

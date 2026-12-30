@@ -103,7 +103,7 @@ class TestEnrichDocumentDetail(unittest.TestCase):
 
     def _mock_frappe(self, po_exists=True, po_items=None, receipts=None, alerts=None,
                      receipt_items=None, supplier="SUP-A", po_belongs=None,
-                     purchase_orders=None):
+                     purchase_orders=None, headquarter_rows=None):
         frappe_mock = MagicMock()
         if po_belongs is None:
             po_belongs = po_exists
@@ -149,6 +149,17 @@ class TestEnrichDocumentDetail(unittest.TestCase):
                 if pluck:
                     return [row.get(pluck) for row in rows]
                 return rows
+            if doctype == "qp_md_headquarter":
+                rows = list(headquarter_rows or [])
+                code_filter = (filters or {}).get("code")
+                if (isinstance(code_filter, (list, tuple))
+                        and len(code_filter) == 2
+                        and code_filter[0] == "in"):
+                    rows = [
+                        row for row in rows
+                        if row.get("code") in code_filter[1]
+                    ]
+                return rows
             if doctype == "Purchase Receipt":
                 return receipts
             if doctype == "Purchase Receipt Item":
@@ -179,12 +190,16 @@ class TestEnrichDocumentDetail(unittest.TestCase):
     def test_sede_de_la_oc_se_expone_en_el_detalle(self):
         frappe_mock = self._mock_frappe(
             purchase_orders=[{"name": "OC111", "qp_headquarter": "102"}],
+            headquarter_rows=[
+                {"code": "102", "title": "DAVITA BARRANQUILLA"},
+            ],
         )
         document = self._make_document(nvfac_orde="OC111")
         self._run(document, frappe_mock)
 
-        self.assertEqual(
-            document["ordenes_compra_detalle"][0]["sede"], "102")
+        group = document["ordenes_compra_detalle"][0]
+        self.assertEqual(group["sede"], "102")
+        self.assertEqual(group["sede_nombre"], "DAVITA BARRANQUILLA")
 
     def test_cada_oc_conserva_su_sede_en_el_detalle(self):
         frappe_mock = self._mock_frappe(

@@ -1,9 +1,12 @@
 {% if row.ordenes_compra_detalle %}
     {% for oc in row.ordenes_compra_detalle %}
     <div class="oc-products-group" data-search="{{ (oc.numero or '') | lower }}" style="margin-bottom:10px">
+        {% set sede = oc.sede or "" %}
+        {% set sede_nombre = oc.sede_nombre or "" %}
+        {% set sede_label = (sede ~ " - " ~ sede_nombre) if sede and sede_nombre else (sede or "Sin datos") %}
         <div class="oc-group-title" style="color:#004D90;font-size:12px;font-weight:bold;margin:4px 0;display:flex;justify-content:space-between;align-items:center;gap:8px">
             <span>OC: {{ oc.numero }}</span>
-            <span>Sede: {{ oc.sede or "Sin datos" }}</span>
+            <span>Sede: {{ sede_label }}</span>
         </div>
         {% if oc.productos %}
         <table class="table inner-table">
